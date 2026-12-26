@@ -1,7 +1,7 @@
 {
   "name": "pandexai",
   "version": "0.1.14",
-  "description": "PandexAI - AI-native data profiling CLI. Run pandex init inside your project to get started.",
+  "description": "PandexAI - AI-native data profiling CLI. Run npx pandexai init inside your project to get started.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -22,7 +22,7 @@
     "commands",
     "scripts",
     "!scripts/__pycache__",
-    ".claude"
+    ".claude/commands"
   ],
   "scripts": {
     "test": "pytest -q",

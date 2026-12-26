@@ -6,18 +6,24 @@ an empty file, a corrupted .xlsx, a latin-1 encoded export, and one hand-made
 CSV (test_all_cases_v2.csv) that has a conflicting-ID row and a fully empty row
 in the same file, which the public datasets do not.
 """
+import importlib
 import json
 import subprocess
 
 import pandas as pd
 import pytest
+from clean import friendly_error_message, run_command
 from conftest import REAL_DATA_DIR
+
+
+def not_json(constant):
+    pytest.fail(f"{constant} is not valid JSON, and only Python would accept it")
 
 
 def run(python_exe, script, *args, cwd):
     proc = subprocess.run([python_exe, str(script), *args], cwd=cwd, capture_output=True, text=True)
     try:
-        payload = json.loads(proc.stdout)
+        payload = json.loads(proc.stdout, parse_constant=not_json)
     except json.JSONDecodeError:
         pytest.fail(f"script did not print JSON.\nstdout={proc.stdout!r}\nstderr={proc.stderr!r}")
     return proc.returncode, payload
@@ -257,3 +263,132 @@ def test_analyze_warns_on_zero_row_file_instead_of_crashing(python_exe, scripts_
     assert code == 0
     assert "warning" in r
     assert r["correlations"] == [] and r["trends"] is None and r["group_comparisons"] == [] and r["outliers"] == {}
+
+
+ONE_FILE_COMMANDS = ["clean", "profile", "analyze", "validate", "compare", "anomalies"]
+
+
+@pytest.fixture
+def run_here(monkeypatch, capsys):
+    """Like run(), but inside this process: much faster, for checks repeated over every command."""
+
+    def run_script(command, *args, cwd):
+        monkeypatch.chdir(cwd)
+        monkeypatch.setattr("sys.argv", [f"{command}.py", *args])
+        code = 0
+        try:
+            run_command(importlib.import_module(command).main)
+        except SystemExit as e:
+            code = e.code
+        return code, json.loads(capsys.readouterr().out, parse_constant=not_json)
+
+    return run_script
+
+
+@pytest.mark.parametrize("command", ONE_FILE_COMMANDS)
+def test_every_command_without_a_filename_uses_the_last_gathered_file(run_here, tmp_path, command):
+    pd.DataFrame({"day": ["2024-01-01", "2024-01-02", "2024-01-03"], "v": [1, 2, 3]}).to_excel(tmp_path / "g.xlsx", index=False)
+    (tmp_path / ".pandex").mkdir()
+    (tmp_path / ".pandex" / "state.json").write_text('{"last_gathered": "g.xlsx"}')
+    code, r = run_here(command, cwd=tmp_path)
+    assert code == 0, r
+    assert "g.xlsx" in str(r.get("used_last_gathered_file") or r["used_last_gathered_files"])
+
+
+@pytest.mark.parametrize("command", ONE_FILE_COMMANDS)
+def test_every_command_explains_what_went_wrong_in_plain_english(run_here, fixtures, command):
+    for args, message in (
+        (["nope.csv"], "Couldn't find a file at 'nope.csv'"),
+        (["corrupted.xlsx"], "'corrupted.xlsx' doesn't look like a valid Excel file"),
+        (["mixed_encoding.csv", "--huh"], "Unrecognized arguments: --huh. Usage: python"),
+    ):
+        code, r = run_here(command, *args, cwd=fixtures)
+        assert code == 1 and message in r["error"], (args, r)
+
+
+def test_a_bug_in_the_tool_is_not_blamed_on_the_file():
+    message = friendly_error_message(KeyError("x"), "sales.csv")
+    assert "inside PandexAI" in message and "KeyError" in message
+
+
+@pytest.mark.parametrize("command", ["profile", "analyze"])
+def test_excel_dates_and_blanks_in_repeated_rows_are_valid_json(python_exe, scripts_dir, tmp_path, command):
+    # Regression: the repeated rows are shown as examples, and their dates used to break the report.
+    table = pd.DataFrame({"day": pd.to_datetime(["2024-01-05", "2024-01-05", None]), "v": [None, None, 3]})
+    table.to_excel(tmp_path / "dates.xlsx", index=False)
+    code, r = run(python_exe, scripts_dir / f"{command}.py", "dates.xlsx", cwd=tmp_path)
+    assert code == 0, r
+    assert r["duplicate_rows"]["example_rows"][0] == {"day": "2024-01-05", "v": None}
+
+
+def test_analyze_includes_number_columns_that_contain_question_marks(python_exe, scripts_dir, tmp_path):
+    raw = pd.read_csv(REAL_DATA_DIR / "uci_automobile.csv")
+    raw.to_csv(tmp_path / "cars.csv", index=False)
+    code, r = run(python_exe, scripts_dir / "analyze.py", "cars.csv", cwd=tmp_path)
+    assert code == 0, r
+    assert "price" in r["text_columns_read_as_numbers"]
+    pair = next(c for c in r["correlations"] if {c["column_a"], c["column_b"]} == {"engine_size", "price"})
+    price = pd.to_numeric(raw["price"], errors="coerce")
+    assert pair["correlation"] == pytest.approx(price.corr(raw["engine_size"]), abs=1e-4)
+
+
+def test_clean_fill_options(python_exe, scripts_dir, tmp_path):
+    raw = pd.read_csv(REAL_DATA_DIR / "titanic.csv")
+    raw.to_csv(tmp_path / "titanic.csv", index=False)
+    code, r = run(python_exe, scripts_dir / "clean.py", "titanic.csv", "--fill", "age=mean", "--fill", "Cabin=leave", cwd=tmp_path)
+    assert code == 0, r
+    assert r["columns_cleaned"]["Age"]["filled_with"] == {"strategy": "mean", "value": raw["Age"].mean()}
+    assert r["columns_cleaned"]["Cabin"] == {"missing_values_left_blank": 687}
+    cleaned = pd.read_excel(tmp_path / r["cleaned_file"])
+    assert cleaned["Cabin"].isna().sum() == 687 and cleaned["Age"].isna().sum() == 0
+
+
+def test_gathering_two_cleaned_files_loses_neither(python_exe, scripts_dir, tmp_path):
+    # Regression: both are called cleaned.xlsx, and one used to overwrite the other.
+    for name, column in (("sales", "a"), ("cost", "b")):
+        pd.DataFrame({column: [1, 2, 3]}).to_csv(tmp_path / f"{name}.csv", index=False)
+        run(python_exe, scripts_dir / "clean.py", f"{name}.csv", cwd=tmp_path)
+    code, r = run(python_exe, scripts_dir / "gather.py", "sales_cleaned_results/cleaned.xlsx",
+                  "cost_cleaned_results/cleaned.xlsx", cwd=tmp_path)
+    assert code == 0, r
+    assert list(r["row_counts_per_file"].values()) == [3, 3]
+    assert list(pd.read_excel(tmp_path / r["gathered_file"], sheet_name=None)) == ["sales", "cost"]
+
+
+def test_text_that_looks_like_a_formula_stays_text(python_exe, scripts_dir, tmp_path):
+    from openpyxl import load_workbook
+
+    pd.DataFrame({"note": ["=1+1", "ok"], "v": [1, 2]}).to_csv(tmp_path / "notes.csv", index=False)
+    _, r = run(python_exe, scripts_dir / "clean.py", "notes.csv", cwd=tmp_path)
+    cell = load_workbook(tmp_path / r["cleaned_file"]).active["A2"]
+    assert (cell.value, cell.data_type) == ("=1+1", "s")
+
+
+def test_validate_uses_the_projects_rules_file(python_exe, scripts_dir, tmp_path):
+    pd.DataFrame({"amount": [5, -3], "city": ["Rome", None]}).to_csv(tmp_path / "sales.csv", index=False)
+    (tmp_path / "pandex-rules.txt").write_text("# my rules\n\namount >= 0\nother_column is unique\n")
+    code, r = run(python_exe, scripts_dir / "validate.py", "sales.csv", cwd=tmp_path)
+    assert code == 0, r
+    assert r["rules_source"] == "pandex-rules.txt"
+    assert (r["rules_passed"], r["rules_failed"], r["rules_not_checked"]) == (0, 1, 1)
+    assert r["results"][0]["examples"] == [{"row": 3, "amount": -3}]
+    failed = pd.read_excel(tmp_path / r["failed_rows_file"])
+    assert failed["reason"].tolist() == ["Breaks: amount >= 0"] and failed["row"].tolist() == [3]
+
+    # A mistyped column in a rule given directly is an error, not something to skip.
+    code, r = run(python_exe, scripts_dir / "validate.py", "sales.csv", "--rule", "amuont >= 0", cwd=tmp_path)
+    assert code == 1 and "amount, city" in r["error"]
+
+
+def test_compare_takes_at_most_two_files(python_exe, scripts_dir, fixtures):
+    code, r = run(python_exe, scripts_dir / "compare.py", "a.csv", "b.csv", "c.csv", cwd=fixtures)
+    assert code == 1 and "two files" in r["error"] and "Usage" in r["error"]
+
+
+def test_every_sheet_gets_its_own_results(run_here, tmp_path):
+    with pd.ExcelWriter(tmp_path / "year.xlsx") as writer:
+        for name in ("Jan", "Feb"):
+            pd.DataFrame({"month": [name, name], "v": [1, None]}).to_excel(writer, sheet_name=name, index=False)
+    folders = [run_here("clean", f"year.xlsx::{name}", cwd=tmp_path)[1]["output_folder"] for name in ("Jan", "Feb")]
+    assert folders == ["year_Jan_cleaned_results", "year_Feb_cleaned_results"]
+    assert pd.read_excel(tmp_path / folders[1] / "cleaned.xlsx")["month"].tolist() == ["Feb", "Feb"]

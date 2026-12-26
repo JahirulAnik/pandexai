@@ -1,14 +1,18 @@
 # clean
 
-Diagnoses AND cleans a CSV, Excel (.xlsx/.xls), or JSON file:
+Diagnoses AND cleans a CSV, Excel (.xlsx), or JSON file:
 - Removes exact duplicate rows
 - Standardizes inconsistent casing (e.g. "North" vs "north")
 - Converts blank-like values ("", "N/A", "NULL", "?", "\N", "-", "--", "none") to real missing values
 - Trims extra whitespace from text values
 - Converts numeric columns that were stored as text (because of a "?" or similar) back to numbers
-- Standardizes date columns to YYYY-MM-DD
+- Standardizes date columns to YYYY-MM-DD, keeping the time of day if there is one.
+  Whether 05/06/2024 means 5 June or May 6 is worked out from the other dates in
+  the column (25/06/2024 can only be day first)
 - Standardizes known category values (M/Male/male -> Male, Y/Yes -> Yes, etc.)
-- Fills missing values: numeric columns get the column median, text columns get "Unknown"
+- Fills missing values: numeric columns get the column median, text columns get "Unknown".
+  The user can choose something else, for all columns or one by one. IDs are left
+  blank, because a made-up customer_id would point at the wrong customer
 
 The original file is NEVER modified. Instead, a results folder is created
 next to it, named "<name>_cleaned_results", containing:
@@ -39,6 +43,16 @@ arguments to clean the combined result.
    or, with no filename, to clean whatever gather last produced:
    python scripts/clean.py
    (use the project's .pandex/venv Python interpreter, not the system one)
+   Options, when the user asks for them in their own words:
+   - --fill <how>: how to fill blanks in every column it suits
+   - --fill <column>=<how>: the same for one column. Can be repeated, and wins
+     over the general one.
+     <how> is median, mean or zero (numbers only), unknown (text only), mode (the
+     most common value), leave (keep them blank), or value:<anything>
+     Example: "fill age with the average and don't touch notes" is
+     --fill age=mean --fill notes=leave
+   - --day-first: read 05/06/2024 as 5 June. Only needed if the report says
+     date_order_assumed and that was wrong.
 2. The script prints a JSON report. Fields to look for:
    - used_last_gathered_file: present only when no filename was given -
      the file clean picked up automatically. Tell the user which file
@@ -50,12 +64,13 @@ arguments to clean the combined result.
    - columns_cleaned: per-column details of what was changed. Possible keys:
      blank_like_converted_to_null, whitespace_trimmed, dates_standardized,
      categories_standardized, casing_standardized, converted_to_numeric,
-     missing_values_filled
+     missing_values_filled with filled_with (the strategy and the exact value
+     used), missing_values_left_blank, date_order_assumed, dates_left_alone
    - duplicate_rows_removed, conflicting_duplicate_rows,
      rows_with_missing_values, empty_rows_removed
    - malformed_rows_skipped / malformed_row_numbers: present only if some
-     CSV lines had the wrong number of fields (usually an unquoted comma
-     inside a value). Those lines were NOT included in the output.
+     CSV lines had too many fields (usually an unquoted comma inside a
+     value). Those lines were NOT included in the output.
 3. Do NOT recompute, estimate, or guess any of these numbers yourself.
    Present a clear summary and list every file inside the results folder.
    Mention that cleaned.xlsx has AutoFilter dropdowns so the user can filter
@@ -63,11 +78,14 @@ arguments to clean the combined result.
 4. Always make clear their original file was left untouched.
 5. If the output contains "warning" instead of a report, the file has no
    data rows - tell the user plainly rather than trying to summarize.
-6. If the output contains "encoding_note", mention the file wasn't standard
-   UTF-8 and some characters might not display correctly.
+6. If a column has "date_order_assumed", its dates work both ways round and were
+   read as month/day/year. Tell the user, with one example from their file, and
+   offer to run it again with --day-first. This matters: if it is wrong, those
+   dates are wrong. If a column has "dates_left_alone", say why.
 7. If the output contains "malformed_rows_skipped", tell the user how many
    lines were skipped and give the line numbers so they can fix them in the
    original file. Do not describe the cleaned file as complete in that case.
+   Relay the other notes about the input file listed in SKILL.md too.
 
 ## Example
 

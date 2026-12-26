@@ -1,12 +1,9 @@
-import json
 import os
-import sys
-from profile import profile_file
+from profile import profile_table
 
 import pandas as pd
-from clean import friendly_error_message, resolve_input_path
-from cleaner import DATE_LIKE_PATTERN, is_id_column
-from loaders import load_dataframe
+from clean import CommandLine, open_table, resolve_input_path, run_command
+from cleaner import day_month_order, is_id_column, parse_dates, read_date_column, typed_view
 
 # Caps keep the JSON report readable on wide/high-cardinality real data instead
 # of dumping every possible pair or group.
@@ -19,27 +16,9 @@ STRONG_CORRELATION_THRESHOLD = 0.5
 
 def detect_date_columns(df):
     """Which columns look like, and mostly parse as, dates - without changing
-    any data (clean.py owns actual date standardization). Reuses the same
-    "looks like a date" pattern and 90% parse-success threshold as
+    any data (clean.py owns actual date standardization). Uses the same test as
     cleaner.standardize_dates, so analyze agrees with what clean would do."""
-    date_columns = []
-    for col in df.columns:
-        series = df[col]
-        if pd.api.types.is_datetime64_any_dtype(series):
-            date_columns.append(col)
-            continue
-        if pd.api.types.is_numeric_dtype(series):
-            continue
-        non_null = series.dropna().astype(str)
-        if len(non_null) == 0:
-            continue
-        looks_like_dates = non_null.str.contains(DATE_LIKE_PATTERN, na=False).mean() >= 0.5
-        if not looks_like_dates:
-            continue
-        parsed = pd.to_datetime(non_null, errors="coerce", format="mixed")
-        if parsed.notna().mean() >= 0.9:
-            date_columns.append(col)
-    return date_columns
+    return [col for col in df.columns if read_date_column(df[col], col) is not None]
 
 
 def _correlation_strength(r):
@@ -80,7 +59,7 @@ def compute_correlations(df):
     return pairs[:MAX_CORRELATIONS_REPORTED]
 
 
-def _pick_trend_period(span_days):
+def pick_period(span_days):
     if span_days >= 730:
         return "Y", "year"
     if span_days >= 90:
@@ -103,13 +82,13 @@ def compute_trends(df, date_columns):
         return None
 
     date_col = date_columns[0]
-    parsed_dates = pd.to_datetime(df[date_col], errors="coerce", format="mixed")
+    parsed_dates = parse_dates(df[date_col])
     valid = parsed_dates.notna()
     if valid.sum() < 2:
         return None
 
     span_days = (parsed_dates[valid].max() - parsed_dates[valid].min()).days
-    period, period_label = _pick_trend_period(span_days)
+    period, period_label = pick_period(span_days)
 
     working = df.loc[valid, numeric_cols].copy()
     working["__period__"] = parsed_dates[valid].dt.to_period(period)
@@ -143,7 +122,7 @@ def compute_trends(df, date_columns):
     if not columns:
         return None
 
-    return {
+    trends = {
         "date_column": str(date_col),
         "period": period_label,
         "period_count": int(len(grouped)),
@@ -153,9 +132,12 @@ def compute_trends(df, date_columns):
         },
         "columns": columns,
     }
+    if day_month_order(df[date_col]) == "unclear":
+        trends["date_order_assumed"] = "month/day/year"
+    return trends
 
 
-def _find_group_by_candidates(df, numeric_cols):
+def find_group_columns(df, numeric_cols):
     """A column is worth grouping by if it's categorical-shaped: a handful
     of repeated values, not free text and not an ID. Ranked by cardinality
     (fewer distinct groups = a cleaner comparison) and capped."""
@@ -171,6 +153,8 @@ def _find_group_by_candidates(df, numeric_cols):
             continue
         if unique_count / len(non_null) > 0.5:
             continue  # looks like free text or a near-unique identifier
+        if read_date_column(df[col], col) is not None:
+            continue
         candidates.append((col, unique_count))
     candidates.sort(key=lambda item: item[1])
     return [col for col, _count in candidates[:MAX_GROUP_COLUMNS_REPORTED]]
@@ -184,7 +168,7 @@ def compute_group_comparisons(df):
     if not numeric_cols:
         return []
 
-    group_by_cols = _find_group_by_candidates(df, numeric_cols)
+    group_by_cols = find_group_columns(df, numeric_cols)
     comparisons = []
     for group_col in group_by_cols:
         for numeric_col in numeric_cols:
@@ -239,7 +223,8 @@ def analyze_file(path):
     and casing issues, duplicate rows/values), plus the analysis a data
     analyst would do next: correlations, trends over time, group-by
     comparisons, and outlier flagging."""
-    result = profile_file(path)
+    df, duplicate_column_names, notes = open_table(path)
+    result = profile_table(path, df, duplicate_column_names, notes)
 
     result["correlations"] = []
     result["trends"] = None
@@ -249,7 +234,14 @@ def analyze_file(path):
     if result.get("row_count", 0) == 0:
         return result
 
-    df, _duplicate_column_names, _notes = load_dataframe(path)
+    typed = typed_view(df)
+    recovered = [
+        str(c) for c in df.columns
+        if pd.api.types.is_numeric_dtype(typed[c]) and not pd.api.types.is_numeric_dtype(df[c])
+    ]
+    if recovered:
+        result["text_columns_read_as_numbers"] = recovered
+    df = typed
 
     result["correlations"] = compute_correlations(df)
     result["trends"] = compute_trends(df, detect_date_columns(df))
@@ -259,18 +251,14 @@ def analyze_file(path):
     return result
 
 
-if __name__ == "__main__":
-    try:
-        file_path = resolve_input_path(sys.argv[1:], os.getcwd(), script_name="analyze.py")
-    except ValueError as e:
-        print(json.dumps({"error": str(e)}))
-        sys.exit(1)
+def main(argv):
+    files = CommandLine("analyze.py", "<path-to-file>").parse_args(argv).files
+    path = resolve_input_path(files, os.getcwd(), script_name="analyze.py")
+    report = analyze_file(path)
+    if not files:
+        report["used_last_gathered_file"] = path
+    return report
 
-    try:
-        result = analyze_file(file_path)
-        if len(sys.argv) == 1:
-            result["used_last_gathered_file"] = file_path
-        print(json.dumps(result, indent=2))
-    except Exception as e:
-        print(json.dumps({"error": friendly_error_message(e, file_path)}))
-        sys.exit(1)
+
+if __name__ == "__main__":
+    run_command(main)

@@ -1,6 +1,6 @@
 # profile
 
-Diagnoses a CSV, Excel (.xlsx/.xls), or JSON file without changing it: read-only,
+Diagnoses a CSV, Excel (.xlsx), or JSON file without changing it: read-only,
 per-column statistics and data-quality signals. This is the fast, lightweight
 look at a file - `analyze` builds on the same numbers and adds correlations,
 trends, group comparisons, and outliers.
@@ -19,17 +19,19 @@ names, if any.
 ## How to run this command
 
 1. Run: python scripts/profile.py <path-to-file>
+   or, with no filename, to look at whatever gather last produced:
+   python scripts/profile.py
    (use the project's .pandex/venv Python interpreter, not the system one)
-   Unlike `clean` and `gather`, `profile` currently requires a filename -
-   it does not fall back to the last gathered file.
 2. The script prints a JSON report. Fields to look for:
    - row_count, column_count, duplicate_column_names, duplicate_rows
    - columns: one entry per column with dtype, null_count, null_percent,
      unique_count, and (numeric) mean/median/min/max or (text) top_values
    - per-column: all_values_null (with a note), blank_like_count (with a
      note), inconsistent_casing_example, duplicate_values (with a note)
-   - encoding_note / malformed_rows_skipped / malformed_row_numbers: present
-     only if the file needed special handling. Tell the user about these.
+   - used_last_gathered_file: present only when no filename was given. Tell the
+     user which file this was.
+   - the notes listed in SKILL.md, present only if the file needed special
+     handling. Tell the user about these.
 3. Do NOT recompute, estimate, or guess any of these numbers yourself.
    Present a clear summary of the file's shape and any data-quality issues
    found. If the user seems to want deeper analysis (trends, correlations,

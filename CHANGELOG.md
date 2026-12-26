@@ -6,6 +6,56 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+
+Results that were wrong without any warning:
+
+- `gather`: two files that each have their own `id` (customers and orders, the usual
+  database export) were joined on it, giving order 5 to customer 5. `customers.id` is now
+  matched with `orders.customer_id`, and two plain `id` or row-number columns that only
+  count 1, 2, 3 in each file are no longer joined on.
+- `gather`: joining on a column that repeats in both files multiplied the rows (200 rows
+  and 200 rows sharing a `status` became 20,000). Such columns are now rejected.
+- `gather`: rows with a missing key were matched with each other. Keys that differ only in
+  case or spacing counted as a match when choosing the column, but then weren't joined.
+- `gather`: with two equally good columns, the one joined on changed from run to run.
+- `gather`: of two files with the same name (`sales_cleaned_results/cleaned.xlsx` and
+  `cost_cleaned_results/cleaned.xlsx`), only one ended up in the workbook.
+- All commands: codes with leading zeros (`01067`) lost them when a column held nothing else.
+- All commands: CSV files separated by semicolons, as saved by Excel in much of Europe,
+  lost columns. They are now read correctly, including decimal commas.
+- All commands: if the first row of a CSV had too many fields, every column was shifted.
+- `clean`: in a column with `13/06/2024` and `01/06/2024`, the second became 6 January. The
+  day/month order is now worked out from the whole column, and reported if it is unclear.
+- `clean`: the time of day was cut off timestamps.
+- `clean`: a missing ID was filled with the median ID, which belongs to someone else. IDs
+  are now left blank.
+- `clean`: filling a blank could make two different rows identical, and one was removed.
+- `clean`: in gathered files, every order of a repeat customer was reported as a conflict.
+- `clean`: a column holding only `m` (metres) was turned into `Male`.
+- `clean`: with pandas 3, a column with month names (`Jan`, `Feb`) became `0001-01-01` and
+  `0001-02-01`.
+- `gather`: files were joined on any number column they both had, such as `visitors`, if
+  its values happened to be unique. Numbers now only count if the column is named like an
+  identifier (`invoice`, `zip`, `year`).
+- `malformed_rows_skipped` also counted rows that were too short, though they were kept.
+
+Crashes and other problems:
+
+- `profile` and `analyze` failed on Excel files with dates in repeated rows, and `clean`,
+  `profile` and `analyze` on nested JSON and on dates with different time zones.
+- `gather` with no filenames also picked up `package.json` and Excel's `~$` lock files.
+- `clean` took minutes on large files with repeated IDs. 100,000 rows now take about 15
+  seconds.
+- `clean` no longer relies on a pandas feature that is announced to be removed.
+- Text starting with `=` became a live formula in the resulting workbook.
+- `npx pandexai init` replaced files of the same name in the project (`scripts/clean.py`)
+  without keeping a copy. They are now saved in `.pandex/backup`. It also checks for
+  Python 3.10+, and finds Python through the `py` launcher on Windows.
+- `.xls` files were documented as supported but could not be read. There is now a message
+  explaining how to convert them.
+
+Also fixed since 0.1.14:
+
 - `clean`: columns whose name merely contained "id" (`width`, `valid`, `paid`, `holiday`)
   were treated as the ID column. On the UCI Automobile data this produced 190 false
   "conflicting duplicate" rows. Only whole-word ids count now (`id`, `order_id`,
@@ -28,6 +78,34 @@ All notable changes to this project are documented here. The format follows
   Fixed with `os.path.normpath`.
 
 ### Added
+- `/pandex validate [file]`: checks a file against rules like `amount >= 0`,
+  `order_id is unique` or `ship_date >= order_date`, given in the command or kept in
+  `pandex-rules.txt`, and writes every failing row to `failed_rows.xlsx`. Without rules it
+  runs general checks picked from the column names and types.
+- `/pandex compare <old> <new>`: added, removed and changed rows between two files, matched
+  by ID, with every changed value in `comparison.xlsx`. With one file, it compares the two
+  newest complete periods (or any two with `--between`) and shows which groups moved.
+- `/pandex anomalies [files]`: references between files that lead nowhere, contradicting
+  values, spikes, gaps over time, and extreme values, with the flagged rows in `anomalies.xlsx`.
+- `clean --fill`: choose how blanks are filled, for one column or all of them. The report
+  now names the strategy and the exact value used.
+- `clean --day-first`: for dates that work both ways round.
+- `gather` matches differently written column names (`cust_id`, `customerID`, `customer_no`,
+  `id` in `customers.csv`), stacks files with the same columns, and accepts `--on` to choose
+  the column. It reports rows without a match, and why a column was rejected.
+- `analyze` includes numeric columns that contain markers like `?`.
+- `profile` run with no filename uses the last gathered file, like every other command.
+- `gather` links three or more files through different columns (orders with customers and
+  with products), stacks files with the same columns before joining them with others, and
+  joins on several columns together (`date` and `store`) when no single one identifies a
+  row. A second list about the same thing (orders and payments of the same customers) is
+  kept on its own sheet, because in one table every order would be paired with every payment.
+- `gather book.xlsx` combines the sheets of one workbook.
+- Every command can read one sheet of a workbook: `sales.xlsx::February`. Without that, the
+  first is read, and the report names the others.
+- `compare` also matches rows by a date together with something else (date and store).
+- Excel sheets with a title above the table: the report warns that the column names
+  weren't found.
 - `/pandex profile <file>`: read-only per-column statistics and data-quality signals
   (nulls, blank-like values, inconsistent casing, duplicate values) for a single file.
   Nothing is written to disk.

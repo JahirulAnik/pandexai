@@ -1,6 +1,6 @@
 # analyze
 
-The full read-only analysis of a CSV, Excel (.xlsx/.xls), or JSON file: every
+The full read-only analysis of a CSV, Excel (.xlsx), or JSON file: every
 per-column statistic `profile` reports, plus everything else a data analyst
 would want to check next. Nothing is written to disk and the original file is
 never modified - like `profile`, this command only prints its JSON report.
@@ -42,13 +42,19 @@ Covers, automatically and deterministically:
    - trends: null if no usable date column was found (say so plainly rather
      than inventing a trend). Otherwise: date_column, period ("day"/"week"/
      "month"/"year"), period_count, date_range, and columns - a per-numeric-
-     column first/last period average, percent_change, and direction.
+     column first/last period average, percent_change, and direction. If it has
+     date_order_assumed, the dates work both ways round (05/06/2024) and were read
+     as month/day/year: tell the user, and if that is wrong, suggest cleaning the
+     file with --day-first and analyzing the cleaned file.
    - group_comparisons: a list of {group_by, metric, group_averages,
      highest, lowest}. Empty list if no suitable categorical column or no
      numeric columns exist.
    - outliers: a dict keyed by column name, each with outlier_count,
      outlier_percent, normal_range, and example_values. Only columns with at
      least one outlier are included - an empty dict means none were found.
+   - text_columns_read_as_numbers: present if columns hold numbers that are mixed
+     with markers like "?". They are included in everything above, without the
+     marked cells.
    - used_last_gathered_file: present only when no filename was given - the
      file analyze picked up automatically. Tell the user which file this was.
 3. Do NOT recompute, estimate, or guess any of these numbers yourself.

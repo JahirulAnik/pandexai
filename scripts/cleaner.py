@@ -69,13 +69,18 @@ KNOWN_CATEGORY_GROUPS = [
     {"true": "True", "t": "True", "false": "False", "f": "False"},
 ]
 
-def standardize_known_categories(series):
+GENDER_NAME = re.compile(r"sex|gender|geschlecht", re.IGNORECASE)
+
+def standardize_known_categories(series, column_name=""):
     non_null = series.dropna().astype(str)
     if len(non_null) == 0:
         return series, 0
 
     lowered_unique = set(v.strip().lower() for v in non_null.unique())
     if not lowered_unique:
+        return series, 0
+    # A column holding only "m" may be metres or a shirt size, and only "f" may mean false.
+    if len(lowered_unique) == 1 and len(min(lowered_unique)) == 1 and not GENDER_NAME.search(str(column_name)):
         return series, 0
 
     for group in KNOWN_CATEGORY_GROUPS:
@@ -95,37 +100,88 @@ def standardize_known_categories(series):
     return series, 0
 
 DATE_LIKE_PATTERN = re.compile(
-    r"\d{1,4}[-/]\d{1,2}[-/]\d{1,4}|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b",
+    r"\d{1,4}[-/]\d{1,2}[-/]\d{1,4}|\b\d{1,2}\.\d{1,2}\.\d{4}\b"
+    r"|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b",
     re.IGNORECASE
 )
+# 05/01/2024, 5-1-24 or 05.01.2024: with the year last, either of the first two can be the month.
+YEAR_LAST_DATE = re.compile(r"^(\d{1,2})([-/.])(\d{1,2})\2(\d{4}|\d{2})(?!\d)(.*)$")
+TIME_ZONE = re.compile(r"(?<=:\d\d)(\.\d+)?\s*(?:Z|[+-]\d{2}:?\d{2})$")
 
-def standardize_dates(series, column_name):
-    if is_id_column(column_name):
+
+def day_month_order(series):
+    """How dates like 05/01/2024 in this column have to be read, going by the values
+    that only work one way (a 25 can't be a month): "day first", "month first",
+    "unclear" if every value works both ways, "mixed" if they contradict each other,
+    or None if the column has no such dates."""
+    parts = series.dropna().astype(str).str.strip().str.extract(YEAR_LAST_DATE).dropna(subset=[0])
+    if len(parts) == 0:
+        return None
+    first, second = parts[0].astype(int), parts[2].astype(int)
+    day_first = ((first > 12) & (second <= 12)).any()
+    month_first = ((second > 12) & (first <= 12)).any()
+    if day_first and month_first:
+        return "mixed"
+    if month_first:
+        return "month first"
+    if day_first or (parts[1] == ".").any():  # 05.01.2024 is only ever written day first
+        return "day first"
+    return "unclear"
+
+
+def parse_dates(series, day_first=False):
+    """Reads a column as dates whatever mix of formats it uses. Values that aren't
+    dates come back as null. When the day/month order is unclear, month first is
+    assumed unless day_first is set."""
+    if pd.api.types.is_datetime64_any_dtype(series):
+        return series
+    text = series.dropna().astype(str).str.strip().str.replace(TIME_ZONE, r"\1", regex=True)
+    order = day_month_order(text)
+    if order == "mixed":
+        return pd.Series(pd.NaT, index=series.index)
+    if order is not None:
+        # Rewritten as year-month-day here because pandas' own dayfirst option also flips 2024-01-05.
+        parts = text.str.extract(YEAR_LAST_DATE).dropna(subset=[0])
+        day, month = (0, 2) if day_first or order == "day first" else (2, 0)
+        year = parts[3].where(parts[3].str.len() == 4, parts[3].map(lambda y: f"{'20' if str(y) < '69' else '19'}{y}"))
+        text.loc[parts.index] = year + "-" + parts[month].str.zfill(2) + "-" + parts[day].str.zfill(2) + parts[4]
+    try:
+        dates = pd.to_datetime(text, errors="coerce", format="mixed")
+    except ValueError:  # time zone names pandas can't combine
+        return pd.Series(pd.NaT, index=series.index)
+    # "Feb" and "5 March" have no year. pandas reads them as dates in the year 1.
+    return dates.where(dates.dt.year >= 1000).reindex(series.index)
+
+
+def read_date_column(series, column_name="", day_first=False):
+    """The column as dates, or None if it isn't a date column. At least half the
+    values must look like dates and 90% must really be dates."""
+    if pd.api.types.is_datetime64_any_dtype(series):
+        return series
+    if is_id_column(column_name) or pd.api.types.is_numeric_dtype(series):
+        return None
+    non_null = normalize_blank_like(series)[0].dropna()
+    if len(non_null) == 0 or non_null.astype(str).str.contains(DATE_LIKE_PATTERN, na=False).mean() < 0.5:
+        return None
+    dates = parse_dates(non_null, day_first)
+    if dates.notna().mean() < 0.9:
+        return None
+    return dates.reindex(series.index)
+
+
+def standardize_dates(series, column_name, day_first=False):
+    dates = read_date_column(series, column_name, day_first)
+    if dates is None:
         return series, 0
 
-    non_null = series.dropna().astype(str)
-    if len(non_null) == 0:
-        return series, 0
-
-    looks_like_dates = non_null.str.contains(DATE_LIKE_PATTERN, na=False).mean() >= 0.5
-    if not looks_like_dates:
-        return series, 0
-
-    parsed = pd.to_datetime(non_null, errors="coerce", format="mixed")
-    success_rate = parsed.notna().mean()
-    if success_rate < 0.9:
-        return series, 0
-
-    def convert(v):
-        if pd.isna(v):
-            return v
-        dt = pd.to_datetime(str(v), errors="coerce", format="mixed")
-        if pd.isna(dt):
-            return v
-        return dt.strftime("%Y-%m-%d")
-
-    converted = series.apply(convert)
+    known = dates.dropna()
+    has_time_of_day = (known != known.dt.normalize()).any()
+    if has_time_of_day and any(TIME_ZONE.search(str(v).strip()) for v in series.dropna()):
+        return series, 0  # rewriting these would silently drop their time zone
+    written = dates.dt.strftime("%Y-%m-%d %H:%M:%S" if has_time_of_day else "%Y-%m-%d")
+    converted = series.astype(object).where(dates.isna(), written)
     return converted, _count_changes(series, converted)
+
 
 LEADING_ZERO_PATTERN = re.compile(r"^-?0\d")
 
@@ -149,18 +205,91 @@ def coerce_numeric(series):
     return converted, int(len(non_null))
 
 
-def fill_missing(series):
+FILL_STRATEGIES = ("median", "mean", "mode", "zero", "unknown", "leave")
+NUMBER_ONLY_STRATEGIES = ("median", "mean", "zero")
+
+
+def parse_fill_rules(options, columns):
+    """Turns ["mean", "city=leave"] into {None: "mean", "city": "leave"}. The None
+    entry applies to every column that has no rule of its own."""
+    rules = {}
+    for option in options:
+        matches = [c for c in columns if option.lower().startswith(f"{c}=".lower())]
+        if matches:
+            column = max(matches, key=lambda c: len(str(c)))
+            strategy = option[len(str(column)) + 1:]
+        elif "=" in option and not option.lower().startswith("value:"):
+            raise ValueError(
+                f"There is no column called '{option.split('=')[0]}' in this file. "
+                f"Its columns are: {', '.join(str(c) for c in columns)}."
+            )
+        else:
+            column, strategy = None, option
+        strategy = strategy.strip()
+        if not strategy.lower().startswith("value:"):
+            strategy = strategy.lower()
+            if strategy not in FILL_STRATEGIES:
+                raise ValueError(
+                    f"'{strategy}' isn't a way to fill blanks. Use {', '.join(FILL_STRATEGIES)}, or value:<something>."
+                )
+        rules[column] = strategy
+    return rules
+
+
+def pick_fill_strategy(series, column, rules):
+    """The rule for this column: its own, else the general one if it suits the column's
+    type, else the default (median for numbers, "Unknown" for text). ID columns stay
+    blank unless they have their own rule, because a made-up ID points at the wrong record."""
+    is_number = pd.api.types.is_numeric_dtype(series)
+    default = "median" if is_number else "unknown"
+
+    def suits(strategy):
+        if strategy.lower().startswith("value:"):
+            return not is_number or pd.notna(pd.to_numeric(strategy[6:], errors="coerce"))
+        return strategy != "unknown" if is_number else strategy not in NUMBER_ONLY_STRATEGIES
+
+    if column in rules:
+        if not suits(rules[column]):
+            holds, instead = ("numbers", "median, mean, mode, zero, leave, or value:<number>") if is_number else (
+                "text", "mode, unknown, leave, or value:<something>")
+            raise ValueError(f"Can't fill '{column}' with '{rules[column]}' because it holds {holds}. Use {instead}.")
+        return rules[column]
+    if is_id_column(column):
+        return "leave"
+    return rules[None] if None in rules and suits(rules[None]) else default
+
+
+def fill_value_for(series, strategy=None):
+    """The value that replaces this column's blanks, or None to leave them blank."""
+    is_number = pd.api.types.is_numeric_dtype(series)
+    strategy = strategy or ("median" if is_number else "unknown")
+    if strategy == "median":
+        value = series.median()
+    elif strategy == "mean":
+        value = series.mean()
+    elif strategy == "mode":
+        value = next(iter(series.mode()), None)
+    elif strategy == "zero":
+        value = 0
+    elif strategy == "unknown":
+        value = "Unknown"
+    elif strategy == "leave":
+        value = None
+    else:
+        value = strategy[6:].strip()
+        value = float(value) if is_number else value
+    return None if pd.isna(value) else value
+
+
+def fill_missing(series, strategy=None):
     null_count = int(series.isnull().sum())
     if null_count == 0:
         return series, 0
+    value = fill_value_for(series, strategy)
+    if value is None:
+        return series, 0
+    return series.fillna(value), null_count
 
-    if pd.api.types.is_numeric_dtype(series):
-        fill_value = series.median()
-        filled = series.fillna(fill_value)
-        return filled, null_count
-    else:
-        filled = series.fillna("Unknown")
-        return filled, null_count
 
 CAMEL_ID_PATTERN = re.compile(r"[a-z](Id|ID)$")
 
@@ -180,7 +309,41 @@ def find_id_column(columns):
             return col
     return None
 
-def clean_dataframe(df):
+
+def pick_row_key(df):
+    """The ID column that identifies each row: the one with the most distinct values.
+    An ID that repeats in more than half the rows (customer_id in a list of orders)
+    points at something else, so it is never the row's own key."""
+    best, best_share = None, 0.5
+    for col in df.columns:
+        values = df[col].dropna()
+        if not is_id_column(col) or len(values) == 0:
+            continue
+        share = values.nunique() / len(values)
+        if share > best_share or (best is None and share == best_share):
+            best, best_share = col, share
+    return best
+
+
+def typed_view(df):
+    """A copy for calculations only: markers like "?" become nulls and numbers stored
+    as text become numbers. Nothing is filled in or removed."""
+    typed = df.copy()
+    for col in typed.columns:
+        if pd.api.types.is_numeric_dtype(typed[col]) or pd.api.types.is_datetime64_any_dtype(typed[col]):
+            continue
+        series = trim_whitespace(normalize_blank_like(typed[col])[0])[0]
+        typed[col] = series if is_id_column(col) else coerce_numeric(series)[0]
+    return typed
+
+
+def insert_first(df, name, values):
+    """Adds a review column such as "reason" in front, without clashing with a
+    column of that name in the user's own data."""
+    df.insert(0, name if name not in df.columns else f"pandex_{name}", values)
+
+
+def clean_dataframe(df, fill_rules=None, day_first=False):
     report = {
         "original_row_count": len(df),
         "columns_cleaned": {}
@@ -203,11 +366,18 @@ def clean_dataframe(df):
             if trim_changed:
                 col_report["whitespace_trimmed"] = trim_changed
 
-            series, date_changed = standardize_dates(series, str(col))
+            date_order = day_month_order(series)
+            series, date_changed = standardize_dates(series, str(col), day_first)
             if date_changed:
                 col_report["dates_standardized"] = date_changed
+                if date_order == "unclear" and not day_first:
+                    col_report["date_order_assumed"] = "month/day/year"
+            elif date_order == "mixed" and series.dropna().astype(str).str.contains(DATE_LIKE_PATTERN).mean() >= 0.9:
+                col_report["dates_left_alone"] = (
+                    "Some dates here are written day/month/year and others month/day/year, so none were changed."
+                )
 
-            series, category_changed = standardize_known_categories(series)
+            series, category_changed = standardize_known_categories(series, col)
             if category_changed:
                 col_report["categories_standardized"] = category_changed
 
@@ -232,81 +402,64 @@ def clean_dataframe(df):
     working = working[~is_empty_row].copy()
     original_df = original_df[~is_empty_row].copy()
     if len(empty_rows_df) > 0:
-        empty_rows_df.insert(0, "reason", "All fields empty except the ID")
+        insert_first(empty_rows_df, "reason", "All fields empty except the ID")
 
-    has_missing = working.isna().any(axis=1)
+    names = np.array([str(c) for c in working.columns], dtype=object)
+    is_blank = working.isna()
+    has_missing = is_blank.any(axis=1)
     missing_df = original_df[has_missing].copy()
     if len(missing_df) > 0:
-        reasons = []
-        for idx in missing_df.index:
-            cols_missing = [str(c) for c in working.columns if pd.isna(working.loc[idx, c])]
-            reasons.append("Missing values in: " + ", ".join(cols_missing))
-        missing_df.insert(0, "reason", reasons)
+        reasons = ["Missing values in: " + ", ".join(names[row]) for row in is_blank[has_missing].to_numpy()]
+        insert_first(missing_df, "reason", reasons)
 
-    # Exact duplicates: every column matches (after normalization).
-    dedup_key = working.fillna("__PANDEX_NULL__")
-    dup_mask = dedup_key.duplicated(keep=False)
+    # Exact duplicates: every column matches (after normalization, before filling -
+    # otherwise a filled-in blank could make two different rows look the same).
+    comparable = working.astype(object).where(~is_blank, "__PANDEX_NULL__")
+    dup_mask = comparable.duplicated(keep=False)
+    is_extra_copy = comparable.duplicated(keep="first")
     duplicates_df = original_df[dup_mask].copy()
     if len(duplicates_df) > 0:
-        group_tuples = dedup_key[dup_mask].apply(lambda row: tuple(row), axis=1)
-        unique_keys = {}
-        group_ids = []
-        next_id = 1
-        for key in group_tuples:
-            if key not in unique_keys:
-                unique_keys[key] = next_id
-                next_id += 1
-            group_ids.append(unique_keys[key])
-        reasons = [f"Exact duplicate - matches {n - 1} other row(s) (group {g})"
-                   for g, n in zip(group_ids, [group_tuples.tolist().count(group_tuples.tolist()[i]) for i in range(len(group_tuples))])]
-        duplicates_df.insert(0, "reason", reasons)
+        group = comparable[dup_mask].groupby(list(comparable.columns), sort=False).ngroup() + 1
+        copies = group.map(group.value_counts())
+        insert_first(duplicates_df, "reason", [
+            f"Exact duplicate - matches {n - 1} other row(s) (group {g})" for g, n in zip(group, copies)
+        ])
 
     # Conflicting duplicates: same ID, but at least one other column differs.
     conflicts_df = pd.DataFrame()
-    if id_col is not None:
-        id_series = working[id_col]
-        dup_id_mask = id_series.duplicated(keep=False) & id_series.notna()
-        conflict_mask = dup_id_mask & (~dup_mask)
-        conflicts_df = original_df[conflict_mask].copy()
+    row_key = pick_row_key(working)
+    if row_key is not None:
+        distinct_rows = comparable[~is_extra_copy & ~is_blank[row_key]]
+        conflicting = distinct_rows[distinct_rows[row_key].duplicated(keep=False)]
+        conflicts_df = original_df.loc[conflicting.index].copy()
         if len(conflicts_df) > 0:
-            groups = {}
-            for idx in conflicts_df.index:
-                key = working.loc[idx, id_col]
-                groups.setdefault(key, []).append(idx)
-
-            id_to_group = {}
-            next_group_id = 1
-            reasons = []
-            for idx in conflicts_df.index:
-                key = working.loc[idx, id_col]
-                if key not in id_to_group:
-                    id_to_group[key] = next_group_id
-                    next_group_id += 1
-                group_idx = groups[key]
-                diff_cols = []
-                for col in working.columns:
-                    if col == id_col:
-                        continue
-                    vals = working.loc[group_idx, col].fillna("__NULL__")
-                    if vals.nunique() > 1:
-                        diff_cols.append(str(col))
-                reasons.append(f"Same {id_col} as another row, but differs in: " + ", ".join(diff_cols))
-
-            conflicts_df.insert(0, "reason", reasons)
+            same_id = conflicting.groupby(row_key, sort=False)
+            other_cols = [c for c in working.columns if c != row_key]
+            differs = np.column_stack([same_id[c].transform("nunique").to_numpy() > 1 for c in other_cols])
+            other_names = np.array([str(c) for c in other_cols], dtype=object)
+            insert_first(conflicts_df, "reason", [
+                f"Same {row_key} as another row, but differs in: " + ", ".join(other_names[row]) for row in differs
+            ])
 
     for col in working.columns:
-        series, fill_changed = fill_missing(working[col])
-        working[col] = series
+        strategy = pick_fill_strategy(working[col], col, fill_rules or {})
+        blank_count = int(is_blank[col].sum())
+        if blank_count == 0:
+            continue
+        col_report = report["columns_cleaned"].setdefault(str(col), {})
+        value = fill_value_for(working[col], strategy)
+        working[col], fill_changed = fill_missing(working[col], strategy)
         if fill_changed:
-            col_report = report["columns_cleaned"].setdefault(str(col), {})
             col_report["missing_values_filled"] = fill_changed
+            col_report["filled_with"] = {"strategy": strategy, "value": value}
+        else:
+            col_report["missing_values_left_blank"] = blank_count
 
-    before = len(working)
-    cleaned = working.drop_duplicates(keep="first").reset_index(drop=True)
+    cleaned = working[~is_extra_copy].reset_index(drop=True)
 
     report["empty_rows_removed"] = int(is_empty_row.sum())
     report["rows_with_missing_values"] = int(len(missing_df))
-    report["duplicate_rows_removed"] = before - len(cleaned)
+    report["duplicate_rows_removed"] = int(is_extra_copy.sum())
     report["conflicting_duplicate_rows"] = int(len(conflicts_df))
     report["final_row_count"] = len(cleaned)
 

@@ -24,15 +24,25 @@ the product.
 bin/pandex.js              npx installer: creates .pandex/venv, installs pandas+openpyxl,
                            copies SKILL.md, commands/, scripts/, .claude/ into the user's project
 scripts/
-  loaders.py               load_dataframe(path) -> (df, duplicate_column_names, encoding_note)
-  cleaner.py               pure-pandas transforms + clean_dataframe() orchestrator
-  clean.py                 CLI entry: clean_file(path) -> writes <name>_cleaned_results/*.xlsx, prints JSON
-  gatherer.py              join-column detection (name AND value overlap) + outer-join / linked-sheets
+  loaders.py               load_dataframe(path) -> (df, duplicate_column_names, notes)
+  cleaner.py               pure-pandas transforms + clean_dataframe() orchestrator, date and ID helpers
+  clean.py                 CLI entry: clean_file(path) -> writes <name>_cleaned_results/*.xlsx, prints JSON.
+                           Also holds what every entry script shares: open_table(), write_workbook(),
+                           resolve_input_path(), run_command()
+  gatherer.py              which columns connect the files (name AND value overlap), how to reach every file
+                           without multiplying rows, then join, stack or linked sheets
   gather.py                CLI entry: gather_files(paths) -> writes <first>_gathered_results/gathered.xlsx
   checks.py                data-quality heuristics used by profile.py
-  profile.py               CLI entry: per-column profile (not yet exposed as a /pandex subcommand)
+  profile.py               CLI entry: per-column profile
+  analyze.py               CLI entry: profile + correlations, trends, group comparisons, outliers
+  validator.py             rule parser and checker, automatic rules
+  validate.py              CLI entry: validate_file(path) -> writes <name>_validated_results/failed_rows.xlsx
+  comparer.py              row matching, cell differences, totals, periods
+  compare.py               CLI entry: two files -> <new>_compared_results/comparison.xlsx, or two periods
+  anomaly_finder.py        broken references, contradictions, extreme values, spikes and gaps
+  anomalies.py             CLI entry: find_anomalies(paths) -> writes <first>_anomalies_results/anomalies.xlsx
 commands/*.md              per-command instructions for the AI (input, how to run, JSON fields, tone)
-.claude/commands/pandex.md the /pandex slash command router (clean | gather | analyze-stub)
+.claude/commands/pandex.md the /pandex slash command router
 SKILL.md                   the top-level skill file the AI reads first
 tests/                     pytest suite: unit tests, real-data end-to-end tests, CLI contract tests
 real_data/                 unmodified public datasets (Titanic, UCI, OpenFlights, Northwind); see its README
@@ -60,9 +70,11 @@ Run the scripts directly against the fixtures:
 python scripts/clean.py real_data/uci_adult_sample.csv
 python scripts/gather.py real_data/northwind_customers.csv real_data/northwind_orders.csv
 python scripts/profile.py real_data/titanic.csv
+python scripts/validate.py real_data/titanic.csv --rule "Fare > 0"
+python scripts/compare.py real_data/northwind_orders.csv
 ```
 
-Output folders (`*_cleaned_results/`, `*_gathered_results/`) are written next to the
+Output folders (`*_cleaned_results/`, `*_gathered_results/`, ...) are written next to the
 input file. Don't commit new ones.
 
 ## Running the checks
@@ -70,7 +82,7 @@ input file. Don't commit new ones.
 | What | Command | Notes |
 |---|---|---|
 | Lint | `ruff check scripts tests` | `ruff check --fix` auto-fixes import order |
-| Tests | `pytest` (or `npm test`) | ~10 s. Real-data tests and CLI tests run the scripts as subprocesses, exactly like the AI does |
+| Tests | `pytest` (or `npm test`) | About a minute. Real-data tests and CLI tests run the scripts as subprocesses, exactly like the AI does |
 
 CI runs both on every push and PR (see below). Please run them before opening a PR.
 
@@ -111,11 +123,13 @@ The rule: test against real data, not data invented to pass. There is no smoke t
 
 ### Adding a new `/pandex` subcommand
 
-1. `scripts/<name>.py` - CLI entry that prints one JSON object, plus a pure module
-   (`scripts/<name>er.py`) with the pandas logic, following `clean.py` / `cleaner.py`.
+1. `scripts/<name>.py` - CLI entry with a `main(argv)` that returns the report and is run
+   through `run_command()`, plus a pure module (`scripts/<name>er.py`) with the pandas
+   logic, following `validate.py` / `validator.py`. `run_command()` takes care of the JSON
+   contract: dates, missing values, and plain-English errors.
 2. `commands/<name>.md` - what it does, how to run it, which JSON fields to present,
    what to say to the user. Copy the structure of `commands/clean.md`.
-3. Add a branch to `.claude/commands/pandex.md` and a line to `SKILL.md`.
+3. Add a row to the table in `.claude/commands/pandex.md` and a line to `SKILL.md`.
 4. Unit tests in `tests/test_<name>er.py`, and a real-data test in `tests/test_real_data.py`.
 5. Nothing in `bin/pandex.js` needs to change: it copies whole directories.
 
@@ -128,12 +142,18 @@ conservative: when unsure, leave the data alone and let the AI flag it. Find a p
 dataset that needs the rule and add it to `real_data/` with a test; a rule nothing real
 needs is a rule we do not add.
 
-Two mistakes we have already made, so you do not have to:
+Mistakes we have already made, so you do not have to:
 
 - Substring checks on column names. `"id" in name` matched `width` and `paid`. Use
   `is_id_column()`.
 - Counting changes with `(before != after).sum()`. NaN never equals NaN, so every null
   cell counted as a change. Use `_count_changes()`.
+- `pd.to_datetime(..., dayfirst=True)`. On pandas 3 it also turns `2024-01-05` into 1 May.
+  Use `parse_dates()`, which works out the order from the whole column.
+- Merging on raw keys. pandas matches missing keys with each other, and `7` never matches
+  `7.0` or `"7"`. Compare `join_key()` or `combined_key()` values instead.
+- Joining two "many" sides. One customer with 3 orders and 3 payments becomes 9 rows, and
+  every total is three times too high. Only look things up where the key is unique.
 
 ## Style
 

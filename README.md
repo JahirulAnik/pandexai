@@ -4,7 +4,7 @@
 [![npm](https://img.shields.io/npm/v/pandexai)](https://www.npmjs.com/package/pandexai)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-**Clean, combine, and analyze data files from inside your AI coding CLI, with numbers you can trust.**
+**Clean, combine, analyze, check and compare data files from inside your AI coding CLI, with numbers you can trust.**
 
 PandexAI runs inside Claude Code, Cursor and similar tools. You type a command like
 `/pandex clean sales.csv`; a real pandas script does the work, deterministically, and
@@ -13,17 +13,21 @@ the report and explains it to you in plain English.
 
 ```
 /pandex clean sales.csv                    # fix it: duplicates, missing values, formatting
-/pandex gather orders.csv customers.csv    # combine files into one workbook
+/pandex gather orders.csv customers.csv    # combine files, or all sheets of a workbook
 /pandex profile sales.csv                  # per-column stats and data-quality signals
 /pandex analyze orders.csv                 # correlations, trends, group comparisons, outliers
+/pandex validate orders.csv                # check it against your rules
+/pandex compare january.csv february.csv   # what changed between two files, or two periods
+/pandex anomalies orders.csv customers.csv # what doesn't fit, inside and between files
 ```
 
-- **Input:** any `.csv`, `.xlsx`, `.xls` or `.json` file. Originals are never modified.
-- **`clean`/`gather`** write their results to a new folder next to the input file.
-  **`profile`/`analyze`** are read-only — nothing is written to disk.
-- **No filename?** `clean` and `analyze` automatically pick up whatever `gather` last
-  produced in the project, so a `gather` → `clean` → `analyze` chain needs a filename
-  only once.
+- **Input:** any `.csv`, `.xlsx` or `.json` file. Originals are never modified. CSV files
+  from European Excel (semicolons, decimal commas, `31.12.2024`) work too.
+- **Results** go to a new folder next to the input file. **`profile`/`analyze`** are
+  read-only — nothing is written to disk.
+- **No filename?** Every command automatically picks up whatever `gather` last produced
+  in the project, so a `gather` → `clean` → `analyze` chain needs a filename only once.
+- **One sheet of a workbook** is written as `sales.xlsx::February`.
 - **Tested on real data:** UCI Adult, UCI Automobile, Titanic, OpenFlights and
   Northwind are in the repository and checked on every commit. See the results below.
 
@@ -64,7 +68,11 @@ This creates an isolated Python environment at `.pandex/venv`, installs pandas a
 openpyxl into it, and copies `SKILL.md`, `commands/`, `scripts/` and `.claude/` into
 your project so the AI can find them. Requirements: Python 3.10+ and Node 18+.
 
-## `clean <file>`
+**Upgrading:** run `npx pandexai@latest init` in the same project. If it replaces a file
+that is different from the new one, the old one is kept in `.pandex/backup`. What changed
+in each version is in the [changelog](CHANGELOG.md).
+
+## `clean [file]`
 
 Runs every column through the rules below, in order, then looks at the rows.
 
@@ -74,7 +82,7 @@ flowchart TD
     B -- no --> R
     B -- yes --> C["Blank-like markers to null<br/>'', N/A, NULL, ?, \N, -, --, none, ..."]
     C --> D[Trim whitespace]
-    D --> E["Dates to YYYY-MM-DD<br/>(only if 90%+ of values parse)"]
+    D --> E["Dates to YYYY-MM-DD<br/>(only if 90%+ of values parse;<br/>day or month first is worked out<br/>from the whole column)"]
     E --> F["Known categories<br/>m/male to Male, y/yes to Yes, t/true to True"]
     F --> G["Casing: pick the most common spelling<br/>north / North / NORTH to North"]
     G --> H["Numbers stored as text<br/>back to numbers"]
@@ -83,7 +91,7 @@ flowchart TD
     R --> R2[Exact duplicate rows]
     R --> R3["Conflicts: same ID,<br/>different data"]
     R --> R4[Rows with any missing value]
-    R1 & R2 & R3 & R4 --> S["Fill remaining blanks<br/>numbers: median, text: 'Unknown'"]
+    R1 & R2 & R3 & R4 --> S["Fill remaining blanks<br/>numbers: median, text: 'Unknown'<br/>IDs: left blank"]
     S --> T[("cleaned.xlsx + review files")]
 ```
 
@@ -102,24 +110,50 @@ Rules are deliberately conservative. A column is only treated as dates if at lea
 belongs to one known group; numbers with leading zeros (postal codes) stay text.
 When the tool is unsure, it leaves the data alone and lets the AI flag it.
 
+**Choosing how blanks are filled.** Say it in your own words, such as
+`/pandex clean sales.csv, fill age with the average and leave notes empty`. The AI turns
+that into `--fill age=mean --fill notes=leave`. The choices are `median`, `mean`, `mode`
+(most common value), `zero`, `unknown`, `leave` and `value:<anything>`, for one column or
+for all of them. The report always names the exact value that was used.
+
 ## `gather <file1> <file2> [...]`
 
 Combines files into one workbook. A column is used as the join key only if its
-**values** overlap across every file, not just its name. Two files that both have a
-`notes` column will not be joined on it. Run with no filenames and it auto-discovers
-every CSV/Excel/JSON file in the project folder instead.
+**values** overlap, not just its name. Two files that both have a `notes` column will not
+be joined on it. Run with no filenames and it auto-discovers every CSV/Excel/JSON file in
+the project folder instead. Run with one workbook and it combines its sheets.
 
 ```mermaid
 flowchart LR
-    A[Load every file] --> B[Columns present in all files<br/>case-insensitive]
-    B --> C["Score each: share of values<br/>that also appear in the other files"]
-    C --> D{Best score >= 0.3?}
-    D -- yes --> E["Outer join on that column<br/>no rows dropped"]
-    D -- no --> F["One sheet per file<br/>in the same workbook"]
+    A[Load every file] --> S{Same columns?}
+    S -- yes --> I["Stack the rows, with a<br/>source_file column"]
+    S -- no --> B["Columns that mean the same<br/>customer_id, customerID, cust_id,<br/>or id in customers.csv"]
+    I -- "other files left" --> B
+    I --> G
+    B --> C{"Do 30% of the values match, and<br/>is each unique in one of the files?"}
+    C -- yes --> E["Outer join<br/>no rows dropped"]
+    C -- "only together<br/>(date and store)" --> E
+    C -- no --> F["Own sheet<br/>in the same workbook"]
     E & F --> G[("<first file>_gathered_results/gathered.xlsx")]
 ```
 
-## `profile <file>`
+Every file can be linked through a different column. Give it the orders of January and
+February, the customers and the products, and you get one table with every order, its
+customer and its product.
+
+Three things it refuses to do, because the result would look fine and be wrong:
+
+- Join on a column that repeats in both files. 200 orders and 200 invoices sharing a
+  `status` would become 20,000 rows.
+- Put two lists about the same thing in one table, such as the orders and the payments of
+  the same customers. Every order would be paired with every payment. The second list gets
+  its own sheet.
+- Join two lists just because both are numbered 1, 2, 3.
+
+The report says what was rejected and why. If you know better, say so: "join them on id"
+becomes `--on id`, and "on date and store" becomes `--on date,store`.
+
+## `profile [file]`
 
 A quick, read-only look at one file before deciding what to do with it. Reports, per
 column: null percentage, unique-value count, mean/median/min/max for numeric columns,
@@ -137,8 +171,57 @@ Everything `profile` reports, plus the next questions a data analyst would ask:
 | **Group comparisons** | For every categorical-shaped column, compares each numeric column's average across groups (e.g. "average order value by region"), highlighting the highest- and lowest-scoring group |
 | **Outliers** | Classic IQR fences (1.5x interquartile range beyond Q1/Q3) per numeric column, with counts, percentages, and example values |
 
-Falls back to the last file `gather` produced when run with no filename, same as
-`clean`. Entirely read-only.
+Entirely read-only.
+
+## `validate [file]`
+
+Checks a file against rules you write in plain words:
+
+```
+/pandex validate sales.csv amounts can't be negative and every order needs a customer
+```
+
+The AI turns each one into a rule like the ones below, and the script checks every row.
+You get the number of rows that fail, their row numbers in Excel, and
+`failed_rows.xlsx` with every one of them and the reason.
+
+| Rule | Example |
+|---|---|
+| Compare with a number, a date or another column | `amount >= 0`, `order_date <= today`, `ship_date >= order_date` |
+| Range | `age between 0 and 120` |
+| Allowed values | `status in open, shipped, closed` |
+| Unique, filled in | `order_id is unique`, `email is required` |
+| Type | `price is a number`, `email is an email` |
+| Pattern | `postcode matches \d{5}` |
+
+Put the rules you always want in `pandex-rules.txt` in your project, one per line, and
+`/pandex validate sales.csv` uses them automatically. Without any rules it runs a cautious
+set of general checks: unique IDs, no negative prices or quantities, percentages between
+0 and 100, real dates, nothing shipped before it was ordered.
+
+## `compare <old> <new>` or `compare [file]`
+
+- **Two files:** rows are matched by their ID (or by date and store, say), whatever order
+  they are in. Reports added, removed and changed rows, how many cells changed per column,
+  and the change in every total and average. `comparison.xlsx` lists every changed value,
+  before and after.
+- **One file with dates:** the newest month (or week, quarter, year) against the one
+  before, and which groups are behind the change. A month that is still running is left
+  out, since 6 days against 30 always looks like a collapse. Or pick two:
+  `/pandex compare sales.csv 2024 with 2025`.
+
+Only real differences count. `1.50` and `1.5`, extra spaces, and the same date written
+another way are not changes.
+
+## `anomalies [file1] [file2] [...]`
+
+What doesn't fit, with every flagged row and the reason in `anomalies.xlsx`:
+
+| Where | What it finds |
+|---|---|
+| **Between files** | References that lead nowhere (orders whose customer isn't in the customer list), and contradictions (the same customer in two countries) |
+| **Over time** | Sudden spikes and drops compared with the periods around them, and periods with no rows at all |
+| **In a column** | Values more than three times the interquartile range beyond Q1/Q3, twice as far out as the outliers in `analyze` |
 
 ## Results on real data
 
@@ -154,39 +237,42 @@ commit, recomputing the expected values from the raw files with plain pandas.
 | **OpenFlights airlines** (1500 rows) | MySQL `\N` for null in 1496 alias cells, `Y`/`N` flags | `\N` recognised as missing, flags mapped to `Yes`/`No` | no `\N` in the output, IDs unchanged |
 | **Northwind customers + orders** | 24 of 91 customer lines and 176 of 830 order lines have an unquoted comma inside a company name, so pandas refuses the files | Malformed lines skipped and their line numbers reported; `gather` then joined the two files on `customerID` with a 1.0 overlap score | 654 orders, one row each, every order matched to its customer |
 
-Two bugs in the tool were found this way and are fixed and covered by tests: any
-column whose name merely *contained* "id" (like `width`) was treated as an ID column,
-producing 190 false conflicts on the Automobile data; and `?` / `\N` / `NULL` were not
-recognised as missing values at all.
+The commands also check each other. `compare`, run on the Titanic file before and after
+`clean`, finds exactly the 177 ages, 687 cabins, 2 ports and 891 sexes that `clean` said it
+changed, and nothing else. The Automobile file rewritten as a European CSV (semicolons,
+decimal commas) cleans to the same result as the original. And the general checks of
+`validate` raise no false alarm on any of these datasets.
+
+Bugs in the tool found this way are fixed and covered by tests. Any column whose name
+merely *contained* "id" (like `width`) was treated as an ID column, producing 190 false
+conflicts on the Automobile data. `?` / `\N` / `NULL` were not recognised as missing values
+at all. And cleaning the gathered Northwind file flagged 653 of its 654 orders as
+conflicts, because a customer who orders twice looked like a duplicate.
 
 ## Project status
 
 **Works today**
 
-- `clean`, `gather`, `profile` and `analyze`, as described above, on CSV, Excel and JSON.
-- Non-UTF-8 files fall back to latin-1 and say so in the report.
+- All seven commands, as described above, on CSV, Excel and JSON.
+- Cleaning 100,000 rows takes about 15 seconds, including writing the Excel files.
+- Non-UTF-8 files are read as Windows text, and the report says so.
 - Malformed CSV lines are skipped and reported by line number instead of failing the file.
 - Every JSON field the AI is told to present is covered by a test.
 
 **Known limitations**
 
-- `gather` needs the join column to have the *same name* in every file. `customer_id`
-  in one file and `customerID` in another will match; `cust_id` will not.
-- `gather`'s join-column picker doesn't yet guard against picking a low-cardinality
-  column (a status/category code) purely because its values overlap well - can produce
-  an unexpectedly huge joined result. Prefer files that share a real, high-cardinality
-  key (an order ID, a customer ID) until this is fixed.
-- Filling text blanks with "Unknown" and numbers with the median is a fixed policy.
-  There is no per-column choice yet.
+- A table has to start in the first row of its file or sheet, with the column names. If
+  there is a title above it, the report says so.
+- Old `.xls` files have to be saved as `.xlsx` first.
+- If every date in a column works both ways round (`05/06/2024`), month first is assumed
+  and the report says so. `--day-first` on `clean` turns it around.
 - Malformed CSV lines are dropped, not repaired. The line numbers are in the report so
   you can fix them by hand.
-- `analyze`'s trend/group/outlier analysis runs on the raw file - it doesn't know a
-  column like a shipping-method code is categorical rather than a real quantity, so a
-  correlation or trend involving it should be read with judgment, not taken at face value.
+- The scripts don't know that a number like a shipping-method code is a category rather
+  than a quantity, so a correlation, trend or total involving one should be read with
+  judgment, not taken at face value.
 
-**Roadmap**: `validate` (business-rule / data-quality checks), `compare` (diff two
-files or periods), `anomalies` (broken relationships between gathered files),
-configurable fill strategies, fuzzy join-column matching for `gather`.
+**Ideas for later**: exporting results to Power BI or Notion, converting units (kg and lbs).
 
 ## Contributing
 
@@ -198,7 +284,7 @@ short version:
 git clone https://github.com/jahirulanik/pandexai && cd pandexai
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-pytest            # 76 tests, well under a minute
+pytest            # 262 tests, about a minute
 ruff check scripts tests
 ```
 

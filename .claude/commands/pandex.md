@@ -1,68 +1,47 @@
 ---
-description: Run PandexAI commands (clean, gather, profile, analyze) for deterministic data profiling and cleaning
+description: Run PandexAI commands (clean, gather, profile, analyze, validate, compare, anomalies) for deterministic data work
 ---
 
 # Pandex
 
 You are handling a `/pandex` command. The arguments passed are: $ARGUMENTS
 
-Parse the first word as the subcommand, and everything after it as the filename(s) (if any).
+The first word is the subcommand. After it come the filename(s), if any, and sometimes a wish in
+the user's own words ("fill age with the average", "this year with last year").
 
-## If subcommand is "clean"
+| Subcommand | Script | Files | What it does |
+|---|---|---|---|
+| clean | scripts/clean.py | one, or none | fixes duplicates, blanks and formatting |
+| gather | scripts/gather.py | two or more, one workbook, or none | combines files, or the sheets of a workbook |
+| profile | scripts/profile.py | one, or none | quick look at every column |
+| analyze | scripts/analyze.py | one, or none | trends, correlations, group comparisons, outliers |
+| validate | scripts/validate.py | one, or none | checks the data against rules |
+| compare | scripts/compare.py | two, one, or none | what changed between two files or periods |
+| anomalies | scripts/anomalies.py | one or more, or none | what doesn't fit, inside and between files |
 
-1. Read SKILL.md and commands/clean.md in this project for full instructions.
-2. If a filename was given, run: python scripts/clean.py <filename>
-   If no filename was given, run: python scripts/clean.py (no arguments) -
-   it will automatically clean whatever "/pandex gather" last produced in
-   this project. If that also fails because nothing has been gathered yet,
-   the script's error message will say so; relay it to the user plainly.
-   Use the project's virtual environment Python, not the system one:
+## Steps
+
+1. Read SKILL.md and commands/<subcommand>.md in this project. They explain the options, the
+   report's fields, and how to present them.
+2. Run the script with the filenames the user gave, using the project's virtual environment
+   Python, not the system one:
    - Windows: .pandex\venv\Scripts\python.exe
    - Mac/Linux: .pandex/venv/bin/python
-3. The script prints a JSON report. Do NOT recompute, estimate, or guess any of these numbers yourself.
-4. Present the report to the user as a clear, readable summary: what was changed, and list every file created inside the results folder. Make clear their original file was never modified. If "used_last_gathered_file" is present, say plainly which file that was, since the user didn't type it themselves.
-
-## If subcommand is "gather"
-
-1. Read SKILL.md and commands/gather.md in this project for full instructions.
-2. If 2+ filenames were given, use them as-is. If exactly 1 was given, that's
-   an error, relay the script's message (it needs at least 2). If no
-   filenames were given at all, run gather with no arguments - it will
-   auto-discover and combine every data file sitting in the project folder.
-3. Run: python scripts/gather.py <file1> <file2> [file3 ...]
-   or, with no filenames: python scripts/gather.py
-   Use the project's virtual environment Python, not the system one:
-   - Windows: .pandex\venv\Scripts\python.exe
-   - Mac/Linux: .pandex/venv/bin/python
-4. The script prints a JSON report. Do NOT recompute, estimate, or guess any of these numbers yourself.
-5. Present the report to the user as a clear, readable summary: whether the files were joined (and on which column) or kept as separate sheets (and why), and where the result was saved. If "auto_discovered_files" is present, list exactly which files were found and used, since the user didn't type them themselves. Make clear the original files were never modified.
-
-## If subcommand is "profile"
-
-1. Read SKILL.md and commands/profile.md in this project for full instructions.
-2. A filename is required for now - profile does not fall back to the last
-   gathered file. If none was given, tell the user a filename is required.
-3. Run: python scripts/profile.py <filename>
-   Use the project's virtual environment Python, not the system one:
-   - Windows: .pandex\venv\Scripts\python.exe
-   - Mac/Linux: .pandex/venv/bin/python
-4. The script prints a JSON report. Do NOT recompute, estimate, or guess any of these numbers yourself.
-5. Present the report to the user as a clear, readable summary of the file's shape and any data-quality issues found (nulls, blank-like values, casing inconsistencies, duplicates). Nothing is written to disk. If they seem to want more (trends, correlations, comparisons), suggest `/pandex analyze` instead.
-
-## If subcommand is "analyze"
-
-1. Read SKILL.md and commands/analyze.md in this project for full instructions.
-2. If a filename was given, run: python scripts/analyze.py <filename>
-   If no filename was given, run: python scripts/analyze.py (no arguments) -
-   it will automatically analyze whatever "/pandex gather" last produced in
-   this project. If that also fails because nothing has been gathered yet,
-   the script's error message will say so; relay it to the user plainly.
-   Use the project's virtual environment Python, not the system one:
-   - Windows: .pandex\venv\Scripts\python.exe
-   - Mac/Linux: .pandex/venv/bin/python
-3. The script prints a JSON report covering per-column stats, correlations, trends over time (if a date column was found), group comparisons, and outliers. Do NOT recompute, estimate, or guess any of these numbers yourself.
-4. Present a clear, prioritized summary - lead with whatever is most actionable (a strong correlation, a clear trend, a big gap between groups, a column full of outliers), not a dump of every field. Say plainly when a section came back empty (e.g. no date column found) rather than skipping it silently. Nothing is written to disk. If "used_last_gathered_file" is present, say plainly which file that was, since the user didn't type it themselves.
+   If the user gave no filename, run the script without one. `gather` then combines every data
+   file in the project folder, and the others use whatever `/pandex gather` last produced. If
+   there is nothing to use, the script says so.
+   For one sheet of a workbook, add its name to the file: "sales.xlsx::February".
+   Turn anything the user asked for in their own words into the options described in
+   commands/<subcommand>.md. If no option does what they asked, tell them rather than ignoring it.
+3. The script prints a JSON report. Do NOT recompute, estimate, or guess any of its numbers. If it
+   contains "error", tell the user what it says, and correct the command yourself if the mistake
+   was in how you ran it.
+4. Present it as a clear, short, readable summary, starting with what matters most:
+   - Name every file that was created. Make clear the original files were never modified.
+   - If "used_last_gathered_file", "used_last_gathered_files" or "auto_discovered_files" is
+     present, say which files these were, since the user didn't type them.
+   - Relay the notes about the input file listed in SKILL.md.
 
 ## If no subcommand is recognized
 
-Show usage: `/pandex clean <file>`, `/pandex gather <file1> <file2> ...`, `/pandex profile <file>`, or `/pandex analyze [file]`.
+Show the table above as a short list, with an example such as `/pandex clean sales.csv`.

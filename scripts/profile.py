@@ -1,5 +1,4 @@
-import json
-import sys
+import os
 
 import pandas as pd
 from checks import (
@@ -9,19 +8,22 @@ from checks import (
     duplicate_value_summary,
     safe_float,
 )
-from loaders import load_dataframe
+from clean import CommandLine, open_table, resolve_input_path, run_command
 
 
 def profile_file(path):
-    df, duplicate_column_names, notes = load_dataframe(path)
+    return profile_table(path, *open_table(path))
 
+
+def profile_table(path, df, duplicate_column_names, notes):
     if len(df) == 0:
         return {
             "file": path,
             "row_count": 0,
             "column_count": len(df.columns),
             "warning": "This file has columns but zero data rows - there is nothing to profile yet.",
-            "columns": {}
+            "columns": {},
+            **notes,
         }
 
     result = {
@@ -78,15 +80,14 @@ def profile_file(path):
     return result
 
 
-if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        print(json.dumps({"error": "Usage: python profile.py <path-to-file>"}))
-        sys.exit(1)
+def main(argv):
+    files = CommandLine("profile.py", "<path-to-file>").parse_args(argv).files
+    path = resolve_input_path(files, os.getcwd(), script_name="profile.py")
+    report = profile_file(path)
+    if not files:
+        report["used_last_gathered_file"] = path
+    return report
 
-    file_path = sys.argv[1]
-    try:
-        profile = profile_file(file_path)
-        print(json.dumps(profile, indent=2))
-    except Exception as e:
-        print(json.dumps({"error": str(e)}))
-        sys.exit(1)
+
+if __name__ == "__main__":
+    run_command(main)
