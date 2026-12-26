@@ -118,3 +118,4 @@ console.log("  /pandex analyze <file>           trends, correlations, comparison
 console.log("  /pandex validate <file>          check it against your rules");
 console.log("  /pandex compare <old> <new>      see what changed");
 console.log("  /pandex anomalies <file> ...     find what doesn't fit");
+console.log("  /pandex dashboard <file>         an interactive dashboard to click through and edit");

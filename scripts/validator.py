@@ -63,7 +63,9 @@ def _find_column(name, columns):
     return next(iter(exact or [c for c in columns if str(c).lower() == name.lower()]), None)
 
 
-def _split_column(text, columns):
+def take_column(text, columns):
+    """Splits "Order ID is unique" into the column it starts with and the rest, trying the
+    longest name first. A name can be put in quotes. None if no column fits."""
     quoted = re.match(r"([\"'`])(.+?)\1\s*(.*)$", text)
     if quoted and _find_column(quoted[2], columns) is not None:
         return _find_column(quoted[2], columns), quoted[3]
@@ -71,10 +73,17 @@ def _split_column(text, columns):
         name, rest = str(column), text[len(str(column)):]
         if text.lower().startswith(name.lower()) and not re.match(r"\w", rest):
             return column, rest.strip()
-    raise UnknownColumn(
-        f"The rule '{text}' doesn't start with a column from this file. "
-        f"Its columns are: {', '.join(str(c) for c in columns)}."
-    )
+    return None
+
+
+def _split_column(text, columns):
+    found = take_column(text, columns)
+    if found is None:
+        raise UnknownColumn(
+            f"The rule '{text}' doesn't start with a column from this file. "
+            f"Its columns are: {', '.join(str(c) for c in columns)}."
+        )
+    return found
 
 
 def _operand(text, columns, sign=">="):

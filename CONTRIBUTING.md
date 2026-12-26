@@ -41,11 +41,17 @@ scripts/
   compare.py               CLI entry: two files -> <new>_compared_results/comparison.xlsx, or two periods
   anomaly_finder.py        broken references, contradictions, extreme values, spikes and gaps
   anomalies.py             CLI entry: find_anomalies(paths) -> writes <first>_anomalies_results/anomalies.xlsx
+  visuals.py               reads "total amount by month", suggests visuals, packs the data for the page
+  dashboard.py             CLI entry: dashboard_file(path) -> writes <name>_dashboard_results/dashboard.html
+  dashboard_page.*         the page itself: HTML, CSS and plain JavaScript without libraries. The first half of
+                           the script only calculates, and runs in Node.js for the tests
 commands/*.md              per-command instructions for the AI (input, how to run, JSON fields, tone)
 .claude/commands/pandex.md the /pandex slash command router
 SKILL.md                   the top-level skill file the AI reads first
 tests/                     pytest suite: unit tests, real-data end-to-end tests, CLI contract tests
 real_data/                 unmodified public datasets (Titanic, UCI, OpenFlights, Northwind); see its README
+examples/                  made-up shop data, a dashboard layout for it, and the finished dashboard. Build it again
+                           after changing the page (see its README), and docs/dashboard.png with it
 test_fixtures/             failure-path inputs only: empty file, corrupted .xlsx, latin-1 file, one hand-made edge case
 ```
 
@@ -99,6 +105,10 @@ The rule: test against real data, not data invented to pass. There is no smoke t
 - **Pure transforms** (`cleaner.py`, `gatherer.py`, `checks.py`) get unit tests in
   `tests/test_cleaner.py` / `tests/test_gatherer.py`. Build a tiny `pd.Series` inline;
   assert both the transformed values and the change count.
+- **The dashboard page** calculates in JavaScript what `visuals.py` calculates in pandas.
+  `tests/test_dashboard.py` runs both on real data with random filters and compares every
+  number, so a new kind of visual needs an entry in its `VISUALS` list. Those tests need
+  Node.js and are skipped without it. How the page looks has to be checked in a browser.
 - **The JSON contract** (field names, exit codes, output file names, friendly error
   text) is in `tests/test_scripts_cli.py`. `test_fixtures/` holds only inputs that cannot
   be downloaded: an empty file, a corrupted `.xlsx`, a latin-1 export, and one hand-made

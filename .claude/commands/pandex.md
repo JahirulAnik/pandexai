@@ -1,5 +1,5 @@
 ---
-description: Run PandexAI commands (clean, gather, profile, analyze, validate, compare, anomalies) for deterministic data work
+description: Run PandexAI commands (clean, gather, profile, analyze, validate, compare, anomalies, dashboard) for deterministic data work
 ---
 
 # Pandex
@@ -18,6 +18,7 @@ the user's own words ("fill age with the average", "this year with last year").
 | validate | scripts/validate.py | one, or none | checks the data against rules |
 | compare | scripts/compare.py | two, one, or none | what changed between two files or periods |
 | anomalies | scripts/anomalies.py | one or more, or none | what doesn't fit, inside and between files |
+| dashboard | scripts/dashboard.py | one, or none | an interactive dashboard, like Power BI, in one file |
 
 ## Steps
 

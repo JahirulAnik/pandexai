@@ -4,7 +4,7 @@
 [![npm](https://img.shields.io/npm/v/pandexai)](https://www.npmjs.com/package/pandexai)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-**Clean, combine, analyze, check and compare data files from inside your AI coding CLI, with numbers you can trust.**
+**Clean, combine, analyze, check and compare data files, and turn them into dashboards, from inside your AI coding CLI, with numbers you can trust.**
 
 PandexAI runs inside Claude Code, Cursor and similar tools. You type a command like
 `/pandex clean sales.csv`; a real pandas script does the work, deterministically, and
@@ -19,7 +19,10 @@ the report and explains it to you in plain English.
 /pandex validate orders.csv                # check it against your rules
 /pandex compare january.csv february.csv   # what changed between two files, or two periods
 /pandex anomalies orders.csv customers.csv # what doesn't fit, inside and between files
+/pandex dashboard orders.csv               # an interactive dashboard to click through and edit
 ```
+
+![A dashboard with key figures, a revenue line, bars per product and customer, and a heatmap of margins](docs/dashboard.png)
 
 - **Input:** any `.csv`, `.xlsx` or `.json` file. Originals are never modified. CSV files
   from European Excel (semicolons, decimal commas, `31.12.2024`) work too.
@@ -223,6 +226,37 @@ What doesn't fit, with every flagged row and the reason in `anomalies.xlsx`:
 | **Over time** | Sudden spikes and drops compared with the periods around them, and periods with no rows at all |
 | **In a column** | Values more than three times the interquartile range beyond Q1/Q3, twice as far out as the outliers in `analyze` |
 
+## `dashboard [file]`
+
+An interactive dashboard, like one in Power BI, from any data file. It is a single HTML file
+that opens with a double-click, works without internet and sends nothing anywhere. The one
+above is made from the made-up orders in [`examples/`](examples).
+
+- **Everything is connected.** Filter by date or category, or click any bar, legend entry
+  or table row, and every other number follows. Click a month to zoom in to its weeks.
+- **Say what you want to see:** `/pandex dashboard sales.csv with revenue per month, margin by
+  product and our best customers, in our green`. Say nothing, and it picks visuals that suit
+  the data.
+- **Or build it by hand.** "Edit dashboard" adds, changes, moves and removes visuals without
+  code, with a live preview, and sets the title, color and logo.
+- **Use it again.** "Save layout" writes `pandex-dashboard.txt`. With that file in the project,
+  `/pandex dashboard` builds the same dashboard from next month's data, or a colleague's.
+- **Share it.** Everyone who has the file can read the data inside it. `--locked` leaves out
+  the editor and every column that isn't shown.
+
+| You write | You get |
+|---|---|
+| `total amount`, `number of rows`, `number of different customer_id` | A key figure, with its change since the last complete month |
+| `total amount by month`, `... by month and region`, `... as columns` | Lines or columns. A month that isn't over yet is drawn paler |
+| `total amount by region`, `... by customer top 10` | Bars, biggest first |
+| `total amount by region and product`, `average price by region and product` | Stacked bars, or a heatmap where adding up makes no sense |
+| `total amount by channel as share` | Shares of the whole |
+| `total profit / total amount by region in %` | A rate, calculated from the totals |
+| `table of total amount, number of rows by region` | A table to sort |
+
+The page calculates every click itself. Tests compare it with pandas on real data, for
+hundreds of combinations of filters and visuals, and every number has to be the same.
+
 ## Results on real data
 
 These datasets live in [`real_data/`](real_data/README.md) unmodified, and
@@ -253,7 +287,7 @@ conflicts, because a customer who orders twice looked like a duplicate.
 
 **Works today**
 
-- All seven commands, as described above, on CSV, Excel and JSON.
+- All eight commands, as described above, on CSV, Excel and JSON.
 - Cleaning 100,000 rows takes about 15 seconds, including writing the Excel files.
 - Non-UTF-8 files are read as Windows text, and the report says so.
 - Malformed CSV lines are skipped and reported by line number instead of failing the file.
@@ -271,8 +305,12 @@ conflicts, because a customer who orders twice looked like a duplicate.
 - The scripts don't know that a number like a shipping-method code is a category rather
   than a quantity, so a correlation, trend or total involving one should be read with
   judgment, not taken at face value.
+- A dashboard is a snapshot: new data means running the command again. It holds up to
+  200,000 rows as they are. Above that, rows are summed per day and category first, which
+  keeps every number exact, but the editor then only offers the columns that are shown.
 
-**Ideas for later**: exporting results to Power BI or Notion, converting units (kg and lbs).
+**Ideas for later**: several pages in one dashboard, maps, exporting results to Notion,
+converting units (kg and lbs).
 
 ## Contributing
 
@@ -284,7 +322,7 @@ short version:
 git clone https://github.com/jahirulanik/pandexai && cd pandexai
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-pytest            # 262 tests, about a minute
+pytest            # 310 tests, about a minute
 ruff check scripts tests
 ```
 

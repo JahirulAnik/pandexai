@@ -1,0 +1,20 @@
+# The dashboard of a made-up coffee shop. Build it with:
+#   /pandex dashboard examples/shop_orders.csv with the layout examples/pandex-dashboard.txt
+title: Rosa Coffee
+color: #0a7d5a
+logo: logo.svg
+filter: region, product, channel
+
+Orders: number of rows
+Revenue: total amount in €
+Profit: total profit in €
+Margin: total profit / total amount in %
+Order value: average amount in €
+
+Revenue per month: total amount by month in € wide
+Sales channels: total amount by channel as share in €
+Revenue by product: total amount by product in €
+Best customers: total amount by customer top 7 in €
+Revenue by region and product: total amount by region and product in €
+Margin by product and region: total profit / total amount by product and region in %
+Products: table of total amount, total profit, total quantity, number of rows by product

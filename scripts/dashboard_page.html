@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>{{TITLE}}</title>
+<style>
+{{STYLE}}
+</style>
+</head>
+<body>
+<header class="top">
+  <img class="logo" alt="" hidden>
+  <div class="heading">
+    <h1></h1>
+    <p class="source"></p>
+  </div>
+  <div class="actions"></div>
+</header>
+<section class="filters" aria-label="Filters"></section>
+<section class="cards" aria-label="Key figures"></section>
+<main class="visuals"></main>
+<footer></footer>
+<div class="tooltip" role="status" hidden></div>
+<dialog class="editor"></dialog>
+<script type="application/json" id="data">{{DATA}}</script>
+<script>
+{{SCRIPT}}
+</script>
+</body>
+</html>

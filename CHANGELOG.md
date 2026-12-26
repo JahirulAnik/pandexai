@@ -3,6 +3,20 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+- `/pandex dashboard [file]`: an interactive dashboard in a single HTML file that works
+  without internet. Key figures with their change, line, column, bar, stacked, share and
+  heatmap charts, and tables. Clicking a bar or a month filters everything else.
+  - Without any instructions it picks visuals that suit the data. Or say what you want:
+    `total amount by month`, `total profit / total amount by region in %`.
+  - "Edit dashboard" in the page adds, changes, moves and removes visuals without code,
+    sets the title, color and logo, and saves the result as a new file.
+  - The layout can be kept in `pandex-dashboard.txt` to build the same dashboard from new
+    data, or from another company's.
+  - `--locked` leaves out the editor and every column that isn't shown, for sharing.
+
 ## [0.2.0] - 2026-12-26
 
 ### Fixed

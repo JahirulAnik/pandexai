@@ -63,10 +63,13 @@ these, because they affect the result:
   in one file. See commands/compare.md.
 - anomalies - references between files that lead nowhere, contradictions,
   extreme values, spikes and gaps over time. See commands/anomalies.md.
+- dashboard - an interactive dashboard in a single HTML file: key figures,
+  charts, filters, and an editor to add and change charts without code. See
+  commands/dashboard.md.
 
 Every command can be run without a filename after gather, and then uses what
 gather last produced. One sheet of a workbook is written as
 sales.xlsx::February, for every command (in quotes if there are spaces).
 No command ever modifies the user's original files.
 Results are written to a new folder next to the input file, named
-<name>_<cleaned|gathered|validated|compared|anomalies>_results.
+<name>_<cleaned|gathered|validated|compared|anomalies|dashboard>_results.
