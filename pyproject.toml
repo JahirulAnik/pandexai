@@ -1,6 +1,6 @@
 [project]
 name = "pandexai"
-version = "0.1.14"
+version = "0.2.0"
 description = "PandexAI - AI-native data profiling and cleaning CLI. Deterministic pandas scripts driven by an AI coding CLI."
 license = "MIT"
 readme = "README.md"
