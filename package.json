@@ -1,6 +1,6 @@
 {
   "name": "pandexai",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Clean, combine, check and analyze spreadsheets, and turn them into dashboards for your team. Run npx pandexai app to open it, or npx pandexai init for Claude Code and similar tools.",
   "license": "MIT",
   "repository": {
