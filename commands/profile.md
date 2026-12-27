@@ -21,7 +21,7 @@ names, if any.
 1. Run: python scripts/profile.py <path-to-file>
    or, with no filename, to look at whatever gather last produced:
    python scripts/profile.py
-   (use the project's .pandex/venv Python interpreter, not the system one)
+   (SKILL.md says which Python to use)
 2. The script prints a JSON report. Fields to look for:
    - row_count, column_count, duplicate_column_names, duplicate_rows
    - columns: one entry per column with dtype, null_count, null_percent,

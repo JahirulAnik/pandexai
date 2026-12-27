@@ -42,7 +42,7 @@ arguments to clean the combined result.
 1. Run: python scripts/clean.py <path-to-file>
    or, with no filename, to clean whatever gather last produced:
    python scripts/clean.py
-   (use the project's .pandex/venv Python interpreter, not the system one)
+   (SKILL.md says which Python to use)
    Options, when the user asks for them in their own words:
    - --fill <how>: how to fill blanks in every column it suits
    - --fill <column>=<how>: the same for one column. Can be repeated, and wins

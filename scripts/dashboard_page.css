@@ -96,6 +96,8 @@ h1 { margin: 0; font-size: 24px; font-weight: 650; letter-spacing: -0.01em; over
   background: none; color: var(--ink-2); cursor: pointer; line-height: 1; font-size: 15px;
 }
 .icon:hover { background: var(--wash); color: var(--ink); }
+.card .sign { margin-top: 0; }
+.sign { display: inline-block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; }
 
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; }
 .filters .count { margin-left: auto; color: var(--ink-2); }
@@ -232,8 +234,10 @@ footer { margin-top: 20px; color: var(--ink-2); font-size: 12px; }
 .settings label { display: flex; align-items: center; gap: 8px; color: var(--ink-2); }
 .settings input[type="text"] { width: 240px; }
 .settings input[type="color"] { width: 40px; height: 28px; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: none; }
-.settings input[type="file"] { max-width: 210px; font-size: 12px; }
+.logos { display: flex; gap: 6px; }
 .settings p { flex-basis: 100%; margin: 0; color: var(--ink-2); font-size: 12px; }
+.settings p:empty { display: none; }
+.settings textarea { flex-basis: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--page); font: 12px/1.5 ui-monospace, Consolas, monospace; }
 
 dialog { width: min(920px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
 dialog::backdrop { background: rgba(0, 0, 0, 0.4); }

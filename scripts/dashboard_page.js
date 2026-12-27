@@ -399,7 +399,8 @@ function readable(color, surface) {
   const toward = luminance(surface) > 0.5 ? 0 : 255;
   let channels = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
   const hex = () => "#" + channels.map(c => Math.round(c).toString(16).padStart(2, "0")).join("");
-  for (let step = 0; step < 40 && contrast(hex(), surface) < 3; step++) channels = channels.map(c => c + (toward - c) * 0.06);
+  const needed = toward ? 4.5 : 3; // thin lines need more on a dark page to look equally strong
+  for (let step = 0; step < 40 && contrast(hex(), surface) < needed; step++) channels = channels.map(c => c + (toward - c) * 0.06);
   return hex();
 }
 
@@ -418,6 +419,27 @@ if (typeof document !== "undefined") (() => {
   const state = { editing: false, tables: new Set(), sorts: new Map(), menu: null, search: "" };
   const page = selector => document.querySelector(selector);
 
+  // Inside another page this one can't save files. The PandexAI app introduces itself, lends its
+  // colors, and has the buttons of the heading ("bar") in its own window. Other viewers, such as
+  // Claude's, don't, so there the layout can be copied.
+  const framed = window.parent !== window;
+  let host = null;
+  if (framed) {
+    addEventListener("message", event => {
+      const wish = event.source === window.parent ? event.data?.pandexai : null;
+      if (host?.bar && wish === "edit") { state.editing = true; render(); }
+      if (host?.bar && wish === "print") print();
+      if (host?.bar && wish === "save") window.parent.postMessage({ pandexai: "save", text: layoutText(data), logo: data.logo }, "*");
+      if (wish !== "host") return;
+      host = event.data;
+      if (host.theme) document.documentElement.dataset.theme = host.theme;
+      for (const name of ["page", "surface", "ink", "ink-2", "grid", "axis", "border", "wash"])
+        if (/^(oklch\([\d. ]+\)|#[\da-f]{6})$/i.test(host.look?.[name])) document.documentElement.style.setProperty(`--${name}`, host.look[name]);
+      render();
+    });
+    window.parent.postMessage({ pandexai: "ready" }, "*");
+  }
+
   // Names from the data are only ever added as text, never as HTML.
   function build(namespace, name, attributes, children) {
     const element = namespace ? document.createElementNS(namespace, name) : document.createElement(name);
@@ -432,6 +454,13 @@ if (typeof document !== "undefined") (() => {
   }
   const h = (name, attributes, ...children) => build(null, name, attributes, children);
   const s = (name, attributes, ...children) => build("http://www.w3.org/2000/svg", name, attributes, children);
+
+  const SIGNS = {
+    left: "M15 10H5M9 5.500 4.500 10 9 14.500", right: "M5 10h10M11 5.500 15.500 10 11 14.500", width: "M3.500 10h13M6.500 7l-3 3 3 3M13.500 7l3 3-3 3",
+    edit: "M12.500 4.250l3.250 3.250L7 16.250H3.750V13zM10.750 6 14 9.250", close: "M5.500 5.500l9 9M14.500 5.500l-9 9", plus: "M10 4.500v11M4.500 10h11",
+    table: "M3.250 4.250h13.500v11.500H3.250zM3.250 8h13.500M3.250 11.850h13.500M8 4.250v11.500", chart: "M4.250 16.250V10M10 16.250V4M15.750 16.250V7.500",
+  };
+  const sign = name => s("svg", { class: "sign", viewBox: "0 0 20 20", "aria-hidden": "true" }, s("path", { d: SIGNS[name] }));
 
   const color = slot => slot === null ? "var(--rest)" : `var(--series-${slot + 1})`;
   const measurer = document.createElement("canvas").getContext("2d");
@@ -867,7 +896,7 @@ if (typeof document !== "undefined") (() => {
     const rows = matchingLines(data, selection), shown = data.counts ? rows.reduce((sum, i) => sum + data.counts[i], 0) : rows.length;
     const chips = [...selection.picks].filter(([dim]) => !data.filters.includes(dim)).map(([dim, codes]) => h("button", {
       type: "button", class: "button chip on", "aria-label": `Remove filter ${data.dims[dim].label}`, onclick: () => { selection.picks.delete(dim); render(); },
-    }, `${data.dims[dim].label}: `, h("b", {}, codes.size === 1 ? data.dims[dim].values[[...codes][0]] : `${codes.size} selected`), " ✕"));
+    }, `${data.dims[dim].label}: `, h("b", {}, codes.size === 1 ? data.dims[dim].values[[...codes][0]] : `${codes.size} selected`), " ", sign("close")));
     page(".filters").replaceChildren(...[
       data.date === null ? null : dateChoice(), ...data.filters.map(categoryChoice), ...chips,
       active ? h("button", { type: "button", class: "button", onclick: () => { selection.range = null; selection.picks.clear(); render(); } }, "Reset filters") : null,
@@ -918,11 +947,11 @@ if (typeof document !== "undefined") (() => {
     const tool = (label, sign, action, off) => h("button", { type: "button", class: "icon", title: label, "aria-label": `${label}: ${titleOf(data, visual)}`, disabled: off, onclick: action }, sign);
     const size = visual.size || usualSize(visual);
     return [
-      tool("Move back", "←", () => move(index, neighbor(index, -1)), neighbor(index, -1) < 0),
-      tool("Move forward", "→", () => move(index, neighbor(index, 1)), neighbor(index, 1) < 0),
-      visual.type === "card" ? null : tool(`Change the width (now ${size})`, "↔", () => { visual.size = SIZES[(SIZES.indexOf(size) + 1) % SIZES.length]; render(); }),
-      tool("Edit", "✎", () => openEditor(index)),
-      tool("Remove", "✕", () => { data.visuals.splice(index, 1); render(); }),
+      tool("Move back", sign("left"), () => move(index, neighbor(index, -1)), neighbor(index, -1) < 0),
+      tool("Move forward", sign("right"), () => move(index, neighbor(index, 1)), neighbor(index, 1) < 0),
+      visual.type === "card" ? null : tool(`Change the width (now ${size})`, sign("width"), () => { visual.size = SIZES[(SIZES.indexOf(size) + 1) % SIZES.length]; render(); }),
+      tool("Edit", sign("edit"), () => openEditor(index)),
+      tool("Remove", sign("close"), () => { data.visuals.splice(index, 1); render(); }),
     ];
   }
 
@@ -953,7 +982,7 @@ if (typeof document !== "undefined") (() => {
         if (visual.type !== "table") tools.append(h("button", {
           type: "button", class: "icon", "data-key": `${key}/table`, title: asTable ? "Show as chart" : "Show as table", "aria-label": `${asTable ? "Show as chart" : "Show as table"}: ${titleOf(data, visual)}`,
           onclick: () => { asTable ? state.tables.delete(key) : state.tables.add(key); render(); },
-        }, asTable ? "◔" : "▤"));
+        }, sign(asTable ? "chart" : "table")));
         const tile = h("figure", { class: "tile", ...dragging(index) }, h("div", { class: "head" }, h("div", {}, h("h2", {}), h("p", { class: "note" })), tools), h("div", { class: "body" }));
         charts.push([visual, tile, key]);
       }
@@ -961,7 +990,7 @@ if (typeof document !== "undefined") (() => {
     });
     const spans = spansOf(charts.map(([visual]) => visual));
     charts.forEach(([, tile], i) => { tile.style.setProperty("--span", spans[i]); tile.classList.toggle("large", spans[i] > 6); });
-    const add = kind => state.editing ? [h("button", { type: "button", class: "add", onclick: () => openEditor(null, kind) }, kind === "card" ? "+ Add a key figure" : "+ Add a chart or table")] : [];
+    const add = kind => state.editing ? [h("button", { type: "button", class: "add", onclick: () => openEditor(null, kind) }, sign("plus"), kind === "card" ? " Add a key figure" : " Add a chart or table")] : [];
     page(".cards").replaceChildren(...cards.map(([, tile]) => tile), ...add("card"));
     page(".visuals").replaceChildren(...charts.map(([, tile]) => tile), ...add("chart"));
     // The tiles have to be on the page before their width is known.
@@ -1007,11 +1036,13 @@ if (typeof document !== "undefined") (() => {
     if (data.logo) logo.src = data.logo;
     applyColor();
     const button = (label, action, kind = "") => h("button", { type: "button", class: `button ${kind}`, onclick: action }, label);
+    page(".top").hidden = Boolean(host?.bar);
+    const saving = framed ? [button("Copy layout", copyLayout, "main")] : [button("Save dashboard", saveDashboard, "main"), button("Save layout", saveLayout)];
     page(".actions").replaceChildren(...[
-      state.editing ? button("Save dashboard", saveDashboard, "main") : null, state.editing ? button("Save layout", saveLayout) : null,
+      ...(state.editing ? saving : []),
       data.locked ? null : button(state.editing ? "Done" : "Edit dashboard", () => { state.editing = !state.editing; render(); }),
-      button(isDark() ? "Light" : "Dark", () => { document.documentElement.dataset.theme = isDark() ? "light" : "dark"; render(); }),
-      button("Print or PDF", () => print()),
+      host ? null : button(isDark() ? "Light" : "Dark", () => { document.documentElement.dataset.theme = isDark() ? "light" : "dark"; render(); }),
+      framed && !host ? null : button("Print or PDF", () => print()),
     ].filter(Boolean));
     let settings = page(".settings");
     if (state.editing && !settings) page(".top").after(settings = editSettings());
@@ -1021,17 +1052,24 @@ if (typeof document !== "undefined") (() => {
   // ---------------------------------------------------------------- building your own
 
   function editSettings() {
-    const slow = { timer: 0 };
+    const slow = { timer: 0 }, problem = h("p", { role: "status" });
+    const how = host ? "\"Save\" keeps your changes for everyone who opens this dashboard."
+      : framed ? "\"Copy layout\" copies your changes as text. Paste it into the chat to get the dashboard built with them."
+      : "\"Save dashboard\" downloads this page with your changes. \"Save layout\" downloads them as a small file, to build the same dashboard again from new data.";
     const title = h("input", { type: "text", value: data.title, "aria-label": "Title", oninput: event => { data.title = event.target.value; renderHeader(); } });
     const color = h("input", { type: "color", value: data.color || "#257de0", "aria-label": "Color", oninput: event => { data.color = event.target.value; clearTimeout(slow.timer); slow.timer = setTimeout(render, 60); } });
     const logo = h("input", { type: "file", accept: "image/png,image/jpeg,image/gif,image/webp,image/svg+xml", "aria-label": "Logo", onchange: event => {
       const file = event.target.files[0];
       if (!file) return;
-      if (file.size > 500000) { alert("This picture is too big for a logo. Use one under 500 KB."); return; }
+      problem.textContent = file.size > 500000 ? "This picture is too big for a logo. Use one under 500 KB." : "";
+      if (file.size > 500000) return;
       const reader = new FileReader();
-      reader.onload = () => { data.logo = reader.result; renderHeader(); };
+      reader.onload = () => setLogo(reader.result);
       reader.readAsDataURL(file);
     } });
+    const setLogo = picture => { data.logo = picture; pick.textContent = picture ? "Change the logo" : "Choose a logo"; none.hidden = !picture; renderHeader(); };
+    const pick = h("button", { type: "button", class: "button", onclick: () => logo.click() }, data.logo ? "Change the logo" : "Choose a logo");
+    const none = h("button", { type: "button", class: "button", hidden: !data.logo, onclick: () => setLogo(null) }, "Remove the logo");
     const choices = data.dims.map((dim, i) => [dim, i]).filter(([dim]) => dim.type === "category" && dim.values.length > 1);
     const filters = h("div", { class: "choice" });
     const showFilters = open => filters.replaceChildren(h("button", { type: "button", class: "button", "aria-expanded": String(open), onclick: () => showFilters(!open) }, "Choose filters"),
@@ -1043,8 +1081,18 @@ if (typeof document !== "undefined") (() => {
     showFilters(false);
     addEventListener("pointerdown", event => { if (filters.isConnected && !filters.contains(event.target)) showFilters(false); });
     return h("section", { class: "settings", "aria-label": "Dashboard settings" },
-      h("label", {}, "Title", title), h("label", {}, "Color", color), h("label", {}, "Logo", logo), filters,
-      h("p", {}, "Drag the tiles to rearrange them. \"Save dashboard\" downloads this page with your changes. \"Save layout\" downloads them as a small file, to build the same dashboard again from new data."));
+      h("label", {}, "Title", title), h("label", {}, "Color", color), h("span", { class: "logos" }, pick, none), filters,
+      problem, h("p", {}, `Drag the tiles to rearrange them. ${how}`));
+  }
+
+  async function copyLayout() {
+    const text = layoutText(data), settings = page(".settings");
+    settings.querySelector(".copied")?.remove();
+    const done = await navigator.clipboard.writeText(text).then(() => true, () => false);
+    // A viewer may refuse the clipboard. Then the text is shown, selected, to copy by hand.
+    const box = done ? h("p", { class: "copied", role: "status" }, "Copied.") : h("textarea", { class: "copied", readonly: true, rows: 8, "aria-label": "The layout" }, text);
+    settings.append(box);
+    if (!done) box.select();
   }
 
   function download(name, text, type) {
@@ -1107,8 +1155,8 @@ if (typeof document !== "undefined") (() => {
         h("div", { class: "fields" },
           h("h2", {}, isNew ? "Add a visual" : "Edit this visual"),
           field(draft.type === "table" ? "Columns" : "What to show", draft.type === "table"
-            ? [...draft.measures.map((m, i) => h("div", { class: "pair" }, measureFields(m, redraw(value => { draft.measures[i] = value; })), draft.measures.length > 1 ? h("button", { type: "button", class: "icon", "aria-label": "Remove this column", onclick: redraw(() => draft.measures.splice(i, 1)) }, "✕") : null)),
-              draft.measures.length < 6 ? h("button", { type: "button", class: "button", onclick: redraw(() => draft.measures.push({ kind: "rows" })) }, "+ Add a column") : null]
+            ? [...draft.measures.map((m, i) => h("div", { class: "pair" }, measureFields(m, redraw(value => { draft.measures[i] = value; })), draft.measures.length > 1 ? h("button", { type: "button", class: "icon", "aria-label": "Remove this column", onclick: redraw(() => draft.measures.splice(i, 1)) }, sign("close")) : null)),
+              draft.measures.length < 6 ? h("button", { type: "button", class: "button", onclick: redraw(() => draft.measures.push({ kind: "rows" })) }, sign("plus"), " Add a column") : null]
             : measureFields(main, redraw(value => { draft.measures[0] = below ? { kind: "ratio", top: value, bottom: below } : value; }))),
           draft.type === "table" ? null : field("Divided by", below ? [measureFields(below, redraw(value => { draft.measures[0].bottom = value; })), h("button", { type: "button", class: "button", onclick: redraw(() => { draft.measures[0] = main; draft.unit = draft.unit === "%" ? null : draft.unit; }) }, "Don't divide")]
             : h("button", { type: "button", class: "button", onclick: redraw(() => { draft.measures[0] = { kind: "ratio", top: main, bottom: { kind: "rows" } }; }) }, "Divide by something, for a rate or share")),
@@ -1136,7 +1184,7 @@ if (typeof document !== "undefined") (() => {
 
   // ---------------------------------------------------------------- start
 
-  page("footer").textContent = `Made with PandexAI from ${data.rowCount.toLocaleString()} rows of ${data.source}. Everything is in this file: it works without internet and sends nothing anywhere.`;
+  if (!framed) page("footer").textContent = `Made with PandexAI from ${data.rowCount.toLocaleString()} rows of ${data.source}. Everything is in this file: it works without internet and sends nothing anywhere.`;
   render();
   let width = innerWidth;
   addEventListener("resize", () => { if (innerWidth !== width) { width = innerWidth; render(); } });

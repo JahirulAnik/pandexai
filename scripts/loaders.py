@@ -5,6 +5,7 @@ import os
 import warnings
 
 import pandas as pd
+from discovery import EXCEL_EXTENSIONS, split_sheet
 
 # Tried in this order, so a file that uses "," is never split on anything else.
 SEPARATORS = {",": "commas", ";": "semicolons (;)", "\t": "tabs", "|": "vertical bars (|)"}
@@ -12,16 +13,6 @@ SEPARATORS = {",": "commas", ";": "semicolons (;)", "\t": "tabs", "|": "vertical
 LEADING_ZERO_NUMBER = r"\s*0\d+\s*"
 # 1,50 and 1.234,56 - how numbers are written in most of Europe.
 DECIMAL_COMMA_NUMBER = r"-?(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d+)?"
-
-
-EXCEL_EXTENSIONS = (".xlsx", ".xls")
-
-
-def split_sheet(path):
-    """"sales.xlsx::February" means the sheet February of sales.xlsx. Returns (file, sheet),
-    with None for the sheet if there is none in the path. Excel doesn't allow ":" in names."""
-    file, mark, sheet = path.rpartition("::")
-    return (file, sheet) if mark and not os.path.exists(path) else (path, None)
 
 
 def load_dataframe(path):

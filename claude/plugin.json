@@ -1,0 +1,15 @@
+{
+  "name": "pandexai",
+  "displayName": "PandexAI",
+  "version": "0.0.0",
+  "description": "Clean, combine, check, compare and analyze spreadsheets with real pandas code, and turn them into interactive dashboards.",
+  "author": {
+    "name": "Md Jahirul Islam Anik",
+    "url": "https://github.com/jahirulanik"
+  },
+  "homepage": "https://github.com/jahirulanik/pandexai",
+  "repository": "https://github.com/jahirulanik/pandexai",
+  "license": "MIT",
+  "icon": ".claude-plugin/icon.png",
+  "keywords": ["data", "spreadsheet", "excel", "csv", "cleaning", "dashboard", "pandas"]
+}

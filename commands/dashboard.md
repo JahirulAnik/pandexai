@@ -47,7 +47,7 @@ order, divide two totals instead of averaging a column of percentages.
 ## How to run this command
 
 1. Run: python scripts/dashboard.py <path-to-file>
-   (use the project's .pandex/venv Python interpreter, not the system one)
+   (SKILL.md says which Python to use)
    Options:
    - --show "<visual>": once per visual, in the order they should appear
    - --filter <column>: once per filter shown at the top. The date is always there.

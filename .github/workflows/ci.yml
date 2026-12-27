@@ -24,8 +24,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install ruff
-      - run: ruff check scripts tests
-      - run: ruff format --check scripts tests || echo "::warning::ruff format reports differences (non-blocking for now)"
+      - run: ruff check scripts tests tools
+      - run: ruff format --check scripts tests tools || echo "::warning::ruff format reports differences (non-blocking for now)"
 
   python-tests:
     name: Python ${{ matrix.python }} / ${{ matrix.os }}
@@ -48,6 +48,29 @@ jobs:
           cache-dependency-path: requirements-dev.txt
       - run: pip install -r requirements-dev.txt
       - run: pytest
+
+  app-starts:
+    name: App / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the packed version in a new folder, open the app, ask it something, and close it
+        shell: bash
+        run: |
+          npm pack --silent && tar -xzf pandexai-*.tgz && mkdir "my files" && cd "my files"
+          node ../package/bin/pandex.js app --no-browser | tee opened.txt
+          KEY=$(grep -o 'key=.*' opened.txt | cut -d= -f2 | tr -d '\r'); PORT=$(grep -o '127.0.0.1:[0-9]*' opened.txt | cut -d: -f2)
+          curl -sf -H "Cookie: pandexai_$PORT=$KEY" "http://127.0.0.1:$PORT/api/state" | grep '"files"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/api/state")" = 403
+          ls "Start PandexAI"*
+          node ../package/bin/pandex.js app --stop | grep closed
 
   package-consistency:
     name: Package consistency

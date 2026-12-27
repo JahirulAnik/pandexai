@@ -6,7 +6,7 @@ from itertools import combinations
 import pandas as pd
 from clean import MAX_EXCEL_ROWS
 from cleaner import BLANK_LIKE_VALUES, is_id_column, pick_row_key, read_date_column, typed_view
-from loaders import split_sheet
+from discovery import split_sheet
 
 MIN_OVERLAP = 0.3
 # Several columns together (date and store) match by accident more easily, so they need more.

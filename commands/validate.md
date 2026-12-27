@@ -39,7 +39,7 @@ Blank values only break "is required". They are ignored by every other rule.
 1. Run: python scripts/validate.py <path-to-file>
    with one --rule for each rule the user gave:
    python scripts/validate.py sales.csv --rule "amount >= 0" --rule "order_id is unique"
-   (use the project's .pandex/venv Python interpreter, not the system one)
+   (SKILL.md says which Python to use)
    Another rules file can be given with --rules <path>.
 2. The script prints a JSON report. Fields to look for:
    - rules_source: "command", the name of the rules file, or "automatic"

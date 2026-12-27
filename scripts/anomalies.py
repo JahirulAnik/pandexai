@@ -13,8 +13,9 @@ from clean import (
 )
 from cleaner import insert_first, typed_view
 from comparer import PERIODS
+from discovery import split_sheet
 from gatherer import display_names, same_layout, short_labels
-from loaders import source_row_numbers, split_sheet
+from loaders import source_row_numbers
 
 
 def find_anomalies(paths, unit=None):

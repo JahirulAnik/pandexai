@@ -1,0 +1,472 @@
+order_id,order_date,customer_id,region,product,quantity,amount,payment
+5001,2025-01-02,C022,West,Repair,2,146.54,Cash
+5002,2025-01-03,C037,South,Helmet,1,61.06,Invoice
+5003,2025-01-09,C018,West,Lock,1,31.37,Invoice
+5004,2025-01-10,C026,WEST,Lights,2,57.87,Invoice
+5005,2025-01-11,C038,North ,Lock,1,33.00,Card
+5006,2025-01-13,C010,East,Kids bike,1,300.98,Card
+5007,2025-01-13,C001,South,Repair,1,75.19,Card
+5008,2025-01-15,C007,West,City bike,1,,Cash
+5009,2025-01-15,C021,South,Lights,1,26.61,Card
+5010,2025-01-17,C032,West,Repair,2,137.19,Invoice
+5011,2025-01-21,C024,South,Lights,1,24.33,Card
+5012,22/01/2025,C015,East,Lock,1,35.25,Card
+5013,22/01/2025,C039,West,Kids bike,1,271.83,Invoice
+5014,2025-01-23,C046,South ,Repair,1,80.97,Cash
+5015,2025-01-27,C120,North,Lights,1,29.09,Card
+5016,29/01/2025,C025,West,Helmet,1,61.83,Cash
+5017,2025-02-01,C024,South,Lights,2,48.89,Card
+5018,2025-02-01,C017,West,Kids bike,1,255.17,Cash
+5019,2025-02-02,C018,West,Helmet,3,188.50,Invoice
+5020,2025-02-03,C025,West,Repair,2,157.00,Card
+5021,2025-02-04,C039,west,Helmet,1,57.99,Card
+5022,2025-02-07,C042,South,City bike,1,639.66,Card
+5023,2025-02-08,C007,West,Lock,2,63.32,Card
+5024,2025-02-10,C019,West,Helmet,3,167.83,Card
+5025,2025-02-11,C021,South,City bike,1,604.99,Card
+5026,2025-02-13,C001,South ,Lock,1,35.74,Card
+5027,2025-02-14,C005,East,Helmet,N/A,57.87,Card
+5028,2025-02-15,C003,North,Helmet,N/A,53.51,Cash
+5029,2025-02-16,C005,East,Helmet,2,117.84,Card
+5030,2025-02-19,C026,West,Lights,2,58.21,Invoice
+5031,2025-02-22,C002,North,Repair,,76.20,Invoice
+5031,2025-02-22,C002,North,Repair,,76.20,Invoice
+5032,22/02/2025,C037,South,Repair,2,155.87,Cash
+5033,2025-02-23,C048,West,Lock,1,32.73,Card
+5034,2025-02-23,C020,North ,E-bike,1,2342.76,Card
+5035,2025-02-23,C041,East,Repair,1,75.88,Card
+5036,2025-02-26,C025,West,Helmet,1,55.72,Cash
+5037,2025-02-26,C008,East,Helmet,2,117.88,Cash
+5038,2025-02-28,C029,West,Lock,1,30.74,Card
+5039,2025-02-28,C031,West,Lock,1,31.39,Card
+5040,28/02/2025,C006,North,Repair,1,78.00,Card
+5041,2025-03-01,C005,East ,Lock,1,12800.00,Card
+5042,2025-03-01,C005,East,Repair,3,233.13,Invoice
+5043,2025-03-01,C014,West,Lights,3,80.28,Cash
+5044,2025-03-01,C025,West,Kids bike,1,291.56,Card
+5045,2025-03-02,C017,West,Repair,2,154.92,Invoice
+5046,2025-03-02,C015,East,Kids bike,1,289.48,Cash
+5047,2025-03-03,C047,North,City bike,1,579.89,Invoice
+5048,2025-03-03,C015,East,Lights,1,24.41,Cash
+5049,2025-03-03,C038,NORTH,E-bike,1,2115.37,Card
+5050,2025-03-03,C005,East,Lights,1,26.25,Invoice
+5051,04/03/2025,C039,West ,Repair,,141.71,Card
+5052,2025-03-05,C001,South,Lights,1,24.99,Cash
+5053,2025-03-06,C005,East,Helmet,N/A,63.66,Invoice
+5054,07/03/2025,C012,North,Helmet,1,55.88,Card
+5055,2025-03-07,C018,West ,Lights,2,55.27,Card
+5056,2025-03-11,C011,North,Helmet,1,62.04,Card
+5057,2025-03-11,C099,WEST,Repair,3,221.51,Cash
+5058,2025-03-14,C014,West ,Helmet,3,161.78,Card
+5059,2025-03-14,C045,East,City bike,1,580.80,Cash
+5060,2025-03-14,C013,West,Repair,3,238.60,Card
+5061,2025-03-14,C008,East ,City bike,1,685.35,Card
+5062,2025-03-15,C009,North,E-bike,1,2269.55,Card
+5063,2025-03-15,C046,South,Repair,1,77.88,Invoice
+5064,2025-03-18,C034,East,Repair,1,73.83,Card
+5065,2025-03-19,C028,south,City bike,1,599.27,Card
+5066,2025-03-21,C032,West,Lights,3,76.70,Card
+5067,2025-03-21,C032,West,Repair,3,234.37,Invoice
+5068,2025-03-21,C042,South,City bike,1,599.74,Invoice
+5069,2025-03-22,C009,North,Lock,3,103.67,Cash
+5070,2025-03-22,C011,North,Lock,1,34.14,Card
+5071,2025-03-23,C047,North,Kids bike,1,264.48,Card
+5072,2025-03-23,C011,North,Repair,1,70.14,Card
+5073,2025-03-23,C018,West,Helmet,2,116.05,Invoice
+5074,25/03/2025,C002,North,Kids bike,1,282.43,Invoice
+5075,2025-03-25,C015,East,Lights,3,85.33,Invoice
+5076,2025-03-26,C016,South,Repair,1,70.88,Card
+5077,2025-03-27,C042,South,Helmet,1,57.23,Card
+5077,2025-03-27,C042,South,Helmet,1,57.23,Card
+5077,2025-03-27,C042,South,Helmet,1,57.23,Card
+5078,2025-03-28,C034,East,Helmet,3,173.85,Invoice
+5079,2025-03-29,C048,West,Repair,1,80.87,Card
+5080,2025-03-29,C017,West,Helmet,2,107.51,Card
+5081,2025-03-30,C020,north,Lights,3,87.06,Card
+5082,2025-04-02,C031,West,Lights,1,28.26,Cash
+5083,2025-04-05,C036,SOUTH,Lights,2,52.05,Invoice
+5084,2025-04-05,C001,South,Repair,1,72.33,Cash
+5085,2025-04-05,C010,EAST,Repair,2,136.54,Card
+5086,2025-04-05,C043,North,City bike,1,685.64,Invoice
+5087,2025-04-06,C023,west,Repair,1,79.71,Cash
+5088,2025-04-07,C013,West,Lock,1,33.85,Card
+5089,2025-04-08,C031,West ,Lock,1,33.56,Card
+5090,2025-04-08,C011,North,Repair,2,153.79,Card
+5091,2025-04-08,C012,North,Lights,1,24.40,Invoice
+5092,2025-04-09,C010,East,City bike,1,658.73,Card
+5093,2025-04-09,C019,West,Lock,2,64.28,Cash
+5094,09/04/2025,C033,east,Helmet,1,60.05,Card
+5095,2025-04-10,C003,North,Helmet,3,187.52,Invoice
+5096,2025-04-10,C039,West ,Repair,1,78.15,Card
+,,,,,,,
+5097,2025-04-10,C014,West,City bike,1,648.99,Card
+5098,2025-04-11,C024,South,Repair,1,78.12,Card
+5099,2025-04-11,C032,west,Lock,1,35.65,-
+5100,2025-04-11,C025,West,Lights,1,26.61,Invoice
+5101,11/04/2025,C001,SOUTH,City bike,1,?,Card
+5102,2025-04-13,C004,North,Helmet,1,60.85,Card
+5103,2025-04-13,C046,South ,City bike,1,582.98,Card
+5104,2025-04-14,C032,West,Lights,1,26.09,Card
+5105,2025-04-14,C041,east,Repair,2,145.41,Cash
+5106,2025-04-15,C039,West,Lights,1,28.34,Invoice
+5107,2025-04-16,C039,West,Repair,1,78.40,Card
+5108,2025-04-16,C019,WEST,Repair,3,208.45,Invoice
+5109,2025-04-16,C025,West,Helmet,1,56.39,Invoice
+5110,18/04/2025,C030,west,Lock,3,106.61,Cash
+5111,18/04/2025,C031,West,Lock,1,31.76,Card
+5112,2025-04-18,C016,South,City bike,1,690.87,Card
+5113,2025-04-19,C023,West,Helmet,3,159.96,Cash
+5114,2025-04-20,C028,South,E-bike,1,2147.15,Card
+5115,2025-04-20,C025,West,City bike,1,581.87,Invoice
+5116,2025-04-22,C008,East,Lights,1,25.55,Card
+5117,2025-04-22,C024,South,Repair,1,69.82,Cash
+5118,2025-04-23,C099,East,Lights,2,49.14,Card
+5118,2025-04-23,C099,East,Lights,2,19.90,Card
+5119,2025-04-23,C031,West,Helmet,1,57.24,Card
+5120,2025-04-24,C030,West,Lights,1,28.18,Card
+5121,24/04/2025,C029,West,Repair,2,157.74,Cash
+5122,2025-04-25,C010,East,Helmet,1,55.01,Card
+5123,2025-04-26,C002,North,Helmet,1,56.65,Card
+5124,2025-04-26,C041,EAST,Repair,1,75.06,Card
+5125,2025-04-26,C016,South ,E-bike,1,2085.09,Invoice
+5126,2025-04-27,C033,east,Helmet,1,57.80,Card
+5127,2025-04-27,C018,West,Lock,1,35.76,Invoice
+5128,2025-04-28,C018,West,Kids bike,1,258.91,Invoice
+5129,2025-04-28,C047,North,Repair,3,235.33,Invoice
+5130,2025-04-29,C009,North,Repair,1,70.85,Card
+5131,2025-04-29,C023,West,Lock,2,73.06,Invoice
+5132,2025-05-01,C037,South,Repair,1,71.44,Card
+5133,01/05/2025,C016,South,Repair,1,75.86,Card
+5134,2025-05-01,C017,West,City bike,1,645.05,Card
+5135,2025-05-01,C003,North,Helmet,2,116.68,Card
+5136,2025-05-02,C015,East,Kids bike,N/A,280.87,Card
+5137,2025-05-02,C026,West,Repair,1,77.99,Cash
+5138,2025-05-03,C026,West,Repair,1,71.89,Cash
+5139,2025-05-03,C007,West,Lock,1,32.59,Invoice
+5140,03/05/2025,C041,East ,City bike,1,688.92,Card
+5141,2025-05-04,C040,West,E-bike,1,2018.97,Card
+5142,2025-05-05,C004,North,Lights,3,86.04,Cash
+5143,2025-05-06,C027,North,Lock,1,32.09,Invoice
+5144,2025-05-06,C013,West,Lock,1,33.42,Card
+5145,2025-05-07,C033,East ,Lock,3,99.08,Cash
+5146,2025-05-09,C014,West,Helmet,1,54.78,Cash
+5147,2025-05-10,C048,West,Repair,3,211.62,Cash
+5148,2025-05-10,C034,East ,E-bike,1,2308.54,Card
+5148,2025-05-10,C034,East ,E-bike,1,2308.54,Card
+5149,2025-05-10,C027,North,Repair,1,73.04,Cash
+5150,2025-05-12,C040,West,Lights,2,56.88,Invoice
+5151,2025-05-13,C042,South,Helmet,2,114.29,Card
+5152,2025-05-13,C022,West,Helmet,3,?,Invoice
+5153,2025-05-13,C020,North,Repair,1,74.77,Cash
+5154,2025-05-13,C029,West,Repair,1,74.59,Card
+5155,2025-05-14,C027,North ,Lock,2,70.59,Cash
+5156,2025-05-14,C024,South,Repair,1,74.42,Invoice
+5157,2025-05-15,C041,East,Kids bike,1,266.61,Card
+5158,2025-05-16,C023,West,Lock,1,,Card
+5159,2025-05-16,C038,North,City bike,1,579.40,Card
+5160,2025-05-16,C037,South,Kids bike,1,282.33,Invoice
+5161,2025-05-16,C030,West,Lights,1,27.46,Cash
+5162,18/05/2025,C041,East,E-bike,1,?,Card
+5163,18/05/2025,C029,West,City bike,1,603.45,Invoice
+5164,2025-05-19,C020,North,Lock,1,36.48,Invoice
+5165,2025-05-21,C020,NORTH,Helmet,2,106.68,Cash
+5166,2025-05-21,C026,WEST,Lock,1,32.65,Cash
+5167,2025-05-22,C036,South,Helmet,1,58.06,Card
+5168,2025-05-22,C006,north,Kids bike,1,279.46,Cash
+5169,2025-05-23,C014,West,Lights,2,54.72,Card
+5170,2025-05-23,C046,South,Repair,3,238.93,Card
+5171,2025-05-23,C044,North,Lock,3,107.44,Invoice
+5172,2025-05-23,C046,SOUTH,City bike,1,596.40,Cash
+5173,2025-05-26,C013,West,City bike,1,611.86,Invoice
+5174,26/05/2025,C041,East,Repair,1,80.15,Invoice
+5175,27/05/2025,C016,South,Repair,2,144.51,Card
+5176,2025-05-28,C026,West,City bike,1,594.66,Card
+5177,2025-05-29,C037,South,Repair,3,222.66,-
+5178,2025-05-29,C042,South,Helmet,1,62.39,Card
+5179,2025-05-30,C023,West,Lights,1,26.33,Invoice
+5180,2025-05-30,C029,WEST,Repair,3,232.41,Card
+5181,2025-05-31,C032,WEST,Repair,1,80.36,Cash
+5182,31/05/2025,C016,South,Repair,1,72.33,Invoice
+5183,2025-05-31,C016,South,Lights,1,26.80,Card
+5184,2025-06-01,C022,west,Lights,1,26.96,Invoice
+5185,2025-06-01,C014,West,E-bike,1,2085.06,Cash
+5186,2025-06-02,C029,West,Repair,1,71.88,Invoice
+5187,2025-06-02,C006,North,Lights,1,29.06,Cash
+5188,2025-06-02,C001,South,Helmet,1,59.94,Card
+5189,2025-06-03,C002,North,Repair,1,71.50,Cash
+5190,2025-06-04,C048,WEST,Lights,2,50.39,Cash
+5191,2025-06-05,C016,south,City bike,1,588.35,Invoice
+5192,2025-06-05,C028,South,Lock,1,36.69,Invoice
+5193,2025-06-06,C120,North,Repair,2,147.94,Invoice
+5194,2025-06-06,C022,WEST,City bike,1,,Invoice
+5195,2025-06-07,C006,North,Lock,3,100.25,Card
+5196,2025-06-08,C047,North,Lights,3,82.50,Cash
+5197,2025-06-09,C034,East,Repair,1,78.95,Invoice
+5198,09/06/2025,C024,South,Lock,3,99.90,Cash
+5198,09/06/2025,C024,South,Lock,3,99.90,Cash
+5199,2025-06-09,C042,South,E-bike,1,2180.23,Card
+5200,2025-06-10,C027,North,Lights,2,49.91,Card
+5201,2025-06-11,C030,West,Repair,2,149.70,Card
+5202,2025-06-14,C004,North,Helmet,1,60.55,Card
+5203,2025-06-14,C037,South,E-bike,1,2258.06,Cash
+5204,2025-06-14,C008,East,Helmet,3,182.79,Card
+5205,2025-06-15,C003,North,Repair,1,70.94,Invoice
+5206,2025-06-15,C008,East,City bike,1,605.77,Cash
+5207,15/06/2025,C035,West,Repair,1,80.31,Card
+5208,2025-06-16,C005,East,Kids bike,1,293.24,Card
+5209,2025-06-17,C040,West,Lock,1,32.62,Invoice
+5210,17/06/2025,C022,West,Lock,2,,Card
+5211,2025-06-18,C041,East,Kids bike,1,285.82,Card
+5212,19/06/2025,C045,east,City bike,1,640.58,Cash
+5213,2025-06-19,C016,South,Repair,1,76.70,Invoice
+5214,2025-06-19,C022,West,City bike,1,614.85,Cash
+5215,2025-06-20,C010,EAST,E-bike,1,1973.85,Card
+5216,2025-06-21,C010,East,Helmet,1,55.78,Card
+5217,2025-06-21,C038,North,Kids bike,1,281.26,Invoice
+5218,21/06/2025,C021,South,Repair,1,79.62,Invoice
+5219,2025-06-21,C029,West,Helmet,3,168.30,Card
+5220,22/06/2025,C005,East,Repair,3,,Card
+5221,2025-06-23,C021,South,Helmet,1,59.99,Card
+5222,2025-06-23,C041,East,Lights,N/A,58.20,Card
+5223,2025-06-23,C027,North,Lights,1,25.06,Invoice
+5224,2025-06-24,C023,West,Lock,3,107.70,Invoice
+5225,2025-06-24,C003,North,Repair,1,76.30,Card
+5226,2025-06-24,C017,West,City bike,1,630.81,Card
+5227,2025-06-25,C002,North,Lights,1,24.59,Card
+5228,2025-06-26,C048,West,Repair,1,74.63,Cash
+5229,27/06/2025,C025,West,Lock,1,35.43,Cash
+5230,2025-06-27,C004,North ,Helmet,2,114.91,Invoice
+5231,2025-06-28,C016,South,Helmet,1,56.56,Card
+5232,2025-06-28,C031,West,Repair,1,80.38,Card
+5233,2025-06-28,C021,South,Lights,3,86.85,Invoice
+5234,2025-06-29,C012,North,Lock,1,36.69,Cash
+5235,2025-06-30,C010,East,Lock,1,31.20,Invoice
+5236,2025-06-30,C022,West,Repair,1,75.40,Invoice
+5237,2025-06-30,C045,East ,E-bike,1,1978.86,Invoice
+5238,2025-06-30,C001,South,Kids bike,1,286.54,Card
+5239,2025-06-30,C023,West,Repair,1,77.37,Card
+5240,2025-06-30,C027,North,Repair,1,71.11,Cash
+5241,2025-07-01,C026,West,Lock,3,99.50,Card
+5242,2025-07-02,C016,South,Lights,1,27.67,Card
+5243,2025-07-02,C046,South,City bike,1,655.97,Invoice
+5244,2025-07-02,C048,West,Lights,2,53.56,Cash
+5245,2025-07-03,C046,South,City bike,1,688.43,Card
+5246,2025-07-03,C040,West,Repair,1,79.77,Card
+5247,2025-07-03,C034,EAST,Helmet,1,58.70,Card
+5248,2025-07-04,C021,South,Helmet,2,108.81,Cash
+5249,2025-07-05,C029,West,Lights,1,26.22,Card
+5250,2025-07-06,C001,South,Lights,1,26.68,-
+5251,2025-07-07,C013,West,City bike,1,605.91,Invoice
+5252,2025-07-08,C006,North,Lock,2,71.71,Invoice
+5253,2025-07-08,C025,West,Helmet,1,63.40,Card
+5254,2025-07-09,C046,South,Lights,1,27.53,Card
+5255,2025-07-11,C007,West,Lights,2,57.69,Invoice
+5256,2025-07-12,C009,North,Lock,1,34.70,Invoice
+5256,2025-07-12,C009,North,Lock,1,34.70,Invoice
+5257,2025-07-12,C030,West,E-bike,1,2058.00,Invoice
+5258,2025-07-13,C004,North,Repair,1,77.10,Invoice
+5259,2025-07-13,C120,North,Repair,1,71.83,Cash
+5260,2025-07-14,C036,South,Helmet,2,120.67,Card
+5261,2025-07-14,C009,North,City bike,1,637.85,Cash
+5262,2025-07-15,C013,West,Lock,3,103.99,Cash
+5263,2025-07-19,C015,East,Repair,1,70.21,Card
+5264,25/07/2025,C004,North,Kids bike,1,295.25,Card
+5265,2025-07-26,C032,West,Helmet,1,61.62,Card
+5266,2025-07-28,C013,West,Repair,1,73.10,Card
+5267,2025-07-28,C003,north,Kids bike,1,274.49,Cash
+5268,2025-07-29,C021,south,Lock,1,31.53,Cash
+5269,2025-07-29,C015,East,Lights,1,25.26,Card
+5270,2025-07-31,C043,North,Repair,3,223.82,Card
+5271,2025-07-31,C032,West,Helmet,1,59.45,Card
+5272,2025-08-01,C038,North,Repair,1,75.33,Cash
+5273,2025-08-01,C023,West,Lock,1,32.62,Card
+5274,01/08/2025,C048,West,Lock,1,34.25,Invoice
+5275,2025-08-02,C037,South,Repair,1,72.56,-
+5276,02/08/2025,C042,South,Repair,2,143.19,Card
+5277,2025-08-03,C021,South,Lock,1,34.08,Card
+5278,03/08/2025,C016,South ,Lights,3,80.22,Card
+5279,2025-08-05,C045,East,Lights,1,27.95,Card
+5280,2025-08-05,C006,North,Lights,1,25.44,Cash
+,,,,,,,
+5281,2025-08-06,C007,West,City bike,1,647.22,Card
+5282,06/08/2025,C001,South,Helmet,2,122.91,Cash
+5283,2025-08-07,C009,North,Helmet,1,60.39,Cash
+5284,08/08/2025,C005,East,Repair,1,70.19,Card
+5285,2025-08-09,C032,WEST,Lights,2,49.91,Card
+5286,2025-08-09,C028,South,Helmet,3,168.83,Cash
+5287,2025-08-10,C015,East,Helmet,3,173.89,Invoice
+5288,2025-08-10,C041,East,Lights,1,28.31,Invoice
+5289,2025-08-11,C020,North,City bike,1,632.34,Card
+5290,2025-08-11,C022,WEST,Lock,1,32.76,Invoice
+5291,2025-08-11,C027,North,Lights,1,24.89,Card
+5292,2025-08-13,C024,SOUTH,Kids bike,1,269.72,Card
+5293,13/08/2025,C011,North,Helmet,1,53.10,Card
+5294,2025-08-13,C036,South,Lights,3,82.61,Invoice
+5295,2025-08-13,C018,West,Repair,1,71.62,Invoice
+5296,2025-08-13,C032,WEST,Helmet,1,53.71,Card
+5297,2025-08-16,C120,North,Lights,2,48.94,Card
+5298,2025-08-16,C026,West,Kids bike,1,281.71,Invoice
+5299,2025-08-16,C042,South,City bike,1,685.44,Card
+5300,2025-08-16,C037,South,Lock,1,35.46,Card
+5301,2025-08-18,C044,North,Helmet,1,59.34,Invoice
+5302,2025-08-18,C013,West,Lights,2,52.52,Card
+5303,2025-08-18,C040,west,Lock,2,69.00,Invoice
+5304,2025-08-18,C005,East,Helmet,1,60.72,Card
+5305,2025-08-20,C035,West,Repair,3,214.88,Invoice
+5306,2025-08-20,C046,South,E-bike,1,2092.00,Cash
+5307,2025-08-21,C026,West,Helmet,1,56.81,Cash
+5308,2025-08-22,C009,North,Helmet,1,62.92,Cash
+5309,2025-08-22,C044,North,Repair,1,69.54,Invoice
+5310,2025-08-23,C019,West,E-bike,1,2248.56,Cash
+5311,2025-08-23,C039,West,Helmet,1,56.38,Card
+5312,2025-08-25,C008,East,Repair,1,70.45,Card
+5313,2025-08-27,C003,North,Lock,2,62.55,Card
+5314,2025-08-27,C019,West,Repair,3,224.25,Cash
+5315,2025-08-28,C047,North,City bike,1,588.95,Cash
+5316,2025-08-30,C035,West,Helmet,1,53.86,Card
+5317,2025-08-30,C022,West,Lights,1,?,Card
+5318,2025-08-30,C017,West,Helmet,1,61.04,Card
+5319,2025-08-30,C042,South,Lights,3,76.75,Card
+5320,2025-09-03,C045,East,Helmet,1,61.64,Invoice
+5321,2025-09-03,C006,NORTH,Repair,1,73.93,Cash
+5322,2025-09-05,C017,WEST,Lights,1,27.75,Invoice
+5323,2025-09-06,C009,North,E-bike,,2014.81,Card
+5324,2025-09-06,C021,South,Helmet,,187.51,Card
+5325,2025-09-06,C007,West,Lights,1,28.89,Card
+5326,2025-09-06,C037,South,Lights,1,28.49,Invoice
+5327,2025-09-08,C039,West,Kids bike,1,297.81,-
+5328,2025-09-10,C037,South,Repair,1,76.06,-
+5328,2025-09-10,C037,South,Repair,1,76.06,-
+5329,2025-09-10,C030,West ,City bike,1,603.70,Invoice
+5330,2025-09-11,C017,West,City bike,1,629.90,Card
+5331,2025-09-12,C040,West ,Lock,1,33.72,Card
+5332,2025-09-13,C033,east,Lock,3,102.72,Card
+5333,2025-09-13,C036,South,Lights,1,25.21,Invoice
+5334,2025-09-14,C008,East,Lights,1,26.95,Card
+5335,2025-09-17,C024,South,Helmet,1,61.20,Card
+5336,2025-09-17,C008,East,Lights,3,76.02,Card
+5337,2025-09-17,C002,North,Repair,1,76.55,Invoice
+5338,2025-09-18,C017,WEST,Lights,1,28.13,Invoice
+5339,19/09/2025,C040,West,Repair,1,71.20,Cash
+5340,20/09/2025,C001,south,Repair,1,79.51,Cash
+5341,2025-09-20,C024,South,City bike,1,590.04,Invoice
+5342,2025-09-20,C034,East,Lights,N/A,27.45,Card
+5343,2025-09-21,C040,West,Lock,1,34.83,Card
+5344,2025-09-21,C042,South,Helmet,3,163.82,Card
+5345,2025-09-22,C005,East,Helmet,1,59.02,Card
+5346,2025-09-23,C007,West,Helmet,2,114.89,Cash
+5347,23/09/2025,C014,West,City bike,1,671.47,Card
+5348,2025-09-24,C005,East,Repair,1,78.06,Card
+5349,24/09/2025,C025,West,Helmet,1,59.15,Cash
+5350,2025-09-24,C024,south,Lock,1,31.45,Card
+5351,2025-09-26,C019,West,Repair,1,70.52,Cash
+5352,2025-09-27,C001,SOUTH,City bike,1,652.45,Invoice
+5353,2025-09-27,C006,North,Lock,2,67.07,Invoice
+5354,2025-09-28,C031,West,Helmet,1,58.99,Invoice
+5355,2025-09-30,C008,East,City bike,1,625.75,Cash
+5356,01/10/2025,C030,West,Repair,2,156.20,Cash
+5357,2025-10-01,C005,East,E-bike,1,2358.96,Invoice
+5358,2025-10-02,C044,north,Lights,3,82.35,Cash
+5359,2025-10-02,C048,West,City bike,1,674.79,Card
+5360,2025-10-02,C029,West,Helmet,1,56.13,Card
+5361,2025-10-05,C044,North,Kids bike,1,270.14,Card
+5362,2025-10-05,C040,West,Repair,1,78.76,Card
+5363,07/10/2025,C027,North,Kids bike,1,272.82,-
+5364,2025-10-08,C039,West,Repair,3,220.89,Invoice
+5365,2025-10-12,C010,East,Repair,3,207.98,Invoice
+5366,2025-10-12,C027,NORTH,Helmet,3,180.38,Invoice
+5367,2025-10-12,C007,west,Repair,1,68.45,Card
+5368,2025-10-14,C029,west,Helmet,3,177.98,Cash
+5369,2025-10-14,C037,South,Helmet,1,59.93,Invoice
+5370,2025-10-16,C014,West,Lights,1,26.46,Card
+5371,2025-10-17,C028,South,City bike,1,687.86,Cash
+5372,2025-10-17,C025,West,Lights,1,24.92,Invoice
+5373,2025-10-18,C042,South,City bike,1,643.09,Invoice
+5374,2025-10-19,C045,East,City bike,1,653.87,Card
+5375,2025-10-20,C041,East,Helmet,3,190.09,Invoice
+5376,21/10/2025,C043,North ,Repair,3,204.35,Card
+5377,2025-10-22,C012,North,City bike,1,604.68,-
+5378,2025-10-25,C008,East,City bike,1,586.19,Invoice
+5379,25/10/2025,C017,West,Helmet,1,55.90,Cash
+5380,2025-10-29,C022,West ,Lock,1,31.75,Cash
+5381,2025-10-29,C046,South,City bike,1,611.87,Invoice
+5382,30/10/2025,C015,East,Lights,2,54.09,Cash
+5383,04/11/2025,C033,East,Lock,3,97.89,Invoice
+5384,2025-11-04,C040,West,Kids bike,1,261.27,Cash
+5384,2025-11-04,C040,West,Kids bike,1,261.27,Cash
+5385,2025-11-04,C046,South,Lights,1,26.23,Card
+5386,2025-11-06,C010,East,Kids bike,1,283.72,Cash
+5387,08/11/2025,C044,North,Lights,3,77.43,Card
+5388,2025-11-08,C029,West,Helmet,2,126.12,Card
+5389,2025-11-17,C007,West,Repair,1,76.10,Card
+5390,2025-11-17,C020,North,Lights,1,26.43,Card
+5391,2025-11-19,C034,East,E-bike,1,1998.85,Invoice
+5392,2025-11-19,C046,South,Helmet,1,62.56,Invoice
+5393,2025-11-20,C031,West,Helmet,1,59.52,Invoice
+5394,20/11/2025,C007,West,Repair,3,216.22,Cash
+5395,2025-11-21,C021,South,Kids bike,1,?,Card
+5396,2025-11-21,C017,West,Lights,1,28.93,Cash
+5397,2025-11-22,C026,West,Helmet,1,63.11,Card
+5398,2025-11-22,C042,SOUTH,Repair,1,77.69,Card
+5399,2025-11-23,C035,WEST,Lights,1,25.98,Card
+5400,2025-11-24,C036,South,Repair,1,73.85,Card
+5401,2025-11-24,C008,East,Helmet,1,62.69,Invoice
+5402,2025-11-25,C041,East,Lock,2,72.88,Cash
+5403,2025-11-27,C048,West,Repair,3,239.54,Card
+5404,2025-11-28,C014,West,Helmet,3,170.87,Invoice
+5405,2025-11-29,C002,North,Lights,2,58.31,Card
+5406,2025-11-29,C015,East,Helmet,2,109.55,Card
+5407,2025-11-30,C032,WEST,Lock,3,92.00,Card
+5408,2025-12-01,C002,North,Repair,3,238.10,Card
+5409,2025-12-01,C033,East,Lock,1,34.03,Cash
+5410,01/12/2025,C120,East,Lock,3,103.34,Cash
+5411,2025-12-04,C015,East,Lock,1,32.02,Card
+5412,2025-12-05,C099,West,Repair,2,159.98,Invoice
+5413,2025-12-05,C010,East,Helmet,1,59.88,Invoice
+5414,2025-12-05,C023,West,Lights,1,25.81,Card
+5415,2025-12-05,C027,North,Lock,2,70.61,Card
+5416,2025-12-06,C033,East,Kids bike,1,255.69,Invoice
+5417,2025-12-06,C042,South,Kids bike,1,295.56,Invoice
+5418,2025-12-06,C099,South,Lights,1,26.99,Cash
+5419,2025-12-07,C038,North,Lock,1,32.68,Card
+5420,2025-12-07,C040,West,Helmet,2,115.56,Invoice
+5421,2025-12-09,C008,East,Helmet,2,119.15,Card
+5422,2025-12-10,C018,West,Repair,1,78.59,Card
+5423,2025-12-10,C010,East,Helmet,1,53.71,Card
+5424,2025-12-11,C010,East,Lock,1,30.84,Card
+5425,12/12/2025,C020,North,City bike,1,582.44,Card
+5426,2025-12-12,C012,North,Kids bike,1,270.04,Card
+5427,2025-12-12,C031,West ,Repair,1,69.74,Card
+5428,2025-12-13,C029,West,Lock,3,92.05,Card
+5429,2025-12-13,C036,South,Lock,2,63.34,Card
+5430,2025-12-14,C024,South,Lock,1,34.09,Card
+5431,2025-12-14,C021,South ,Repair,1,,Cash
+5432,2025-12-16,C040,West,Helmet,3,186.63,Card
+5433,2025-12-16,C010,East ,Lock,1,?,Cash
+5434,2025-12-17,C008,East,Lights,2,52.89,Cash
+5435,2025-12-17,C014,west,City bike,1,605.74,Cash
+5436,2025-12-19,C030,West,Lights,1,26.25,Card
+5437,2025-12-19,C039,West,Repair,3,232.35,Invoice
+5438,2025-12-20,C031,west,City bike,1,585.42,Cash
+5439,2025-12-20,C022,West,Repair,3,210.00,Card
+5440,2025-12-22,C011,north,Repair,1,73.90,Cash
+5441,2025-12-23,C005,East,Lights,3,82.01,Invoice
+5442,2025-12-23,C015,East,Lights,2,56.60,Card
+5443,2025-12-23,C009,North,Repair,2,148.32,Cash
+5444,2025-12-23,C007,West,Helmet,1,63.53,Card
+5445,2025-12-24,C021,South,Helmet,1,63.26,Card
+5446,2025-12-24,C035,West,Repair,1,72.36,Invoice
+5447,2025-12-25,C001,South,Helmet,1,55.29,Card
+5448,26/12/2025,C013,West,Lights,1,25.60,Cash
+5449,2025-12-27,C046,South,Lights,1,24.36,Cash
+5450,27/12/2025,C044,North,Repair,2,161.80,Cash
+5451,27/12/2025,C033,East,Kids bike,1,270.36,Invoice
+5452,2025-12-28,C011,North,Helmet,1,58.95,Card
+5453,2025-12-28,C038,North,Repair,1,69.66,Card
+5454,2025-12-29,C016,South,Lock,1,36.27,Invoice
+5455,2025-12-29,C028,South,Helmet,1,55.46,Card
+5456,2025-12-30,C013,West,City bike,1,585.47,Invoice
+5457,2025-12-30,C016,South,Lights,1,25.78,Invoice
+5458,30/12/2025,C008,east,Repair,1,78.55,Card
+5459,2025-12-30,C033,East,Lock,1,34.70,Invoice
+5460,2025-12-30,C007,West,Kids bike,1,256.43,Card

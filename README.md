@@ -4,12 +4,70 @@
 [![npm](https://img.shields.io/npm/v/pandexai)](https://www.npmjs.com/package/pandexai)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-**Clean, combine, analyze, check and compare data files, and turn them into dashboards, from inside your AI coding CLI, with numbers you can trust.**
+**Clean, combine, analyze, check and compare data files, and turn them into dashboards your whole team can open, with numbers you can trust.**
 
-PandexAI runs inside Claude Code, Cursor and similar tools. You type a command like
-`/pandex clean sales.csv`; a real pandas script does the work, deterministically, and
-prints one JSON report. The AI never recomputes or estimates a number — it only reads
-the report and explains it to you in plain English.
+Every number is calculated by a real pandas script, never estimated by an AI. Use it in the
+way that suits you:
+
+| | For whom | How it starts |
+|---|---|---|
+| [**The app**](#the-app) | Everybody. Buttons instead of commands, works without any AI | `npx pandexai app`, afterwards a double-click |
+| [**In Claude**](#in-claude) | People who use the Claude app. Add a file to the chat and say what you want | Add `pandexai-for-claude.zip` once |
+| [**In your AI coding CLI**](#install) | Developers, with Claude Code, Cursor and similar tools | `npx pandexai init`, then `/pandex clean sales.csv` |
+
+![The app: a list of orders on green and white striped paper, and next to it what can be done with it](docs/app.png)
+
+## The app
+
+In the folder where your files are (or an empty one), run:
+
+```bash
+npx pandexai app
+```
+
+It opens in your browser and puts a "Start PandexAI" file into the folder, for a double-click
+the next time. It needs Python 3.10+ and Node 18+ on the computer. To get a newer version, run
+`npx pandexai@latest app` in the same folder.
+
+- **Drop a file into the window** and see what is in it: the rows, what each column holds,
+  and how much is missing.
+- **Clean, combine, check, compare, analyze** with a click. The choices are written as plain
+  questions, and so is the result: "8 duplicate rows removed, 32 blanks filled". Every report
+  is kept, and the new Excel files are one click away.
+- **Make a dashboard**, change every chart in it without code, and give it your company's
+  name, color and logo.
+- **Share it with your team.** Turn on sharing, choose a password, and send your colleagues
+  one address. They can filter and click through the dashboards from their own computers, but
+  not change them, and they never see your files.
+- **It stays up to date.** Replace a file with a newer one and its clean version and its
+  dashboards follow, on your colleagues' screens too. What you corrected by hand in a clean
+  file is never overwritten.
+
+**What stays where:** the app runs on your computer and sends nothing anywhere. Only the
+browser you started it in can use it. Colleagues reach a second, separate page that knows
+nothing but the shared dashboards, and those hold only the columns their charts need. It is
+made for the network of your office or a VPN, not for the open internet: the connection isn't
+encrypted. The computer has to be on, with the app open, when somebody wants to look.
+
+## In Claude
+
+PandexAI is also a plugin for the Claude app. Claude understands what you want and explains
+the result, and the same scripts do the calculating.
+
+1. Download this repository and run `python tools/build_claude_plugin.py` in it. That writes
+   the plugin to `dist/pandexai-for-claude.zip`.
+2. In Claude, turn on **Settings > Capabilities > Code execution and file creation**.
+3. Open **Plugins**, choose **Add**, then **Upload plugin**, and pick the ZIP file.
+
+Then add a file to a chat and write, for example, "clean this and make a dashboard with
+revenue per month and our ten best customers". Claude accepts files up to 30 MB. The file goes
+to Claude like everything else you add to a chat. If it must not leave your computer, use the app.
+
+## In your AI coding CLI
+
+You type a command like `/pandex clean sales.csv`; a real pandas script does the work,
+deterministically, and prints one JSON report. The AI never recomputes or estimates a number.
+It only reads the report and explains it to you in plain English.
 
 ```
 /pandex clean sales.csv                    # fix it: duplicates, missing values, formatting
@@ -20,6 +78,7 @@ the report and explains it to you in plain English.
 /pandex compare january.csv february.csv   # what changed between two files, or two periods
 /pandex anomalies orders.csv customers.csv # what doesn't fit, inside and between files
 /pandex dashboard orders.csv               # an interactive dashboard to click through and edit
+/pandex app                                # all of this as an app, with buttons
 ```
 
 ![A dashboard with key figures, a revenue line, bars per product and customer, and a heatmap of margins](docs/dashboard.png)
@@ -67,7 +126,8 @@ Inside the project where your data lives:
 npx pandexai init
 ```
 
-This creates an isolated Python environment at `.pandex/venv`, installs pandas and
+This adds the `/pandex` commands. (For the app, see [above](#the-app).) It creates an
+isolated Python environment at `.pandex/venv`, installs pandas and
 openpyxl into it, and copies `SKILL.md`, `commands/`, `scripts/` and `.claude/` into
 your project so the AI can find them. Requirements: Python 3.10+ and Node 18+.
 
@@ -287,7 +347,9 @@ conflicts, because a customer who orders twice looked like a duplicate.
 
 **Works today**
 
-- All eight commands, as described above, on CSV, Excel and JSON.
+- All eight commands, as described above, on CSV, Excel and JSON, and the app with a button
+  for each of them.
+- Sharing dashboards with a team in the same network, with a password.
 - Cleaning 100,000 rows takes about 15 seconds, including writing the Excel files.
 - Non-UTF-8 files are read as Windows text, and the report says so.
 - Malformed CSV lines are skipped and reported by line number instead of failing the file.
@@ -305,12 +367,15 @@ conflicts, because a customer who orders twice looked like a duplicate.
 - The scripts don't know that a number like a shipping-method code is a category rather
   than a quantity, so a correlation, trend or total involving one should be read with
   judgment, not taken at face value.
-- A dashboard is a snapshot: new data means running the command again. It holds up to
-  200,000 rows as they are. Above that, rows are summed per day and category first, which
-  keeps every number exact, but the editor then only offers the columns that are shown.
+- A dashboard made with the command is a snapshot: new data means running the command again.
+  In the app it follows its file. It holds up to 200,000 rows as they are. Above that, rows
+  are summed per day and category first, which keeps every number exact, but the editor then
+  only offers the columns that are shown.
+- Sharing works inside a network. Colleagues outside of it need a VPN.
 
-**Ideas for later**: several pages in one dashboard, maps, exporting results to Notion,
-converting units (kg and lbs).
+**Ideas for later**: a chat inside the app (with Claude, or a free model on your own computer),
+an installer without Node and Python, several pages in one dashboard, maps, exporting results
+to Notion.
 
 ## Contributing
 
@@ -322,8 +387,8 @@ short version:
 git clone https://github.com/jahirulanik/pandexai && cd pandexai
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-pytest            # 310 tests, about a minute
-ruff check scripts tests
+pytest            # 374 tests, about two minutes
+ruff check scripts tests tools
 ```
 
 Good first contributions: a public dataset that breaks a rule (add it to `real_data/`

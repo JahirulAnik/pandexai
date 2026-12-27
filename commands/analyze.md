@@ -33,7 +33,7 @@ Covers, automatically and deterministically:
 1. Run: python scripts/analyze.py <path-to-file>
    or, with no filename, to analyze whatever gather last produced:
    python scripts/analyze.py
-   (use the project's .pandex/venv Python interpreter, not the system one)
+   (SKILL.md says which Python to use)
 2. The script prints a JSON report. Fields to look for, beyond everything
    profile.md already lists:
    - correlations: a list of {column_a, column_b, correlation, strength}.

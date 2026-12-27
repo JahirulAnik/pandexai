@@ -22,7 +22,7 @@ way are not changes.
 1. Run one of:
    python scripts/compare.py <old-file> <new-file>
    python scripts/compare.py <file>
-   (use the project's .pandex/venv Python interpreter, not the system one)
+   (SKILL.md says which Python to use)
    Options for two files:
    - --key <column>: match rows by this column. Several, separated by commas, if
      only the combination is unique: --key date,store

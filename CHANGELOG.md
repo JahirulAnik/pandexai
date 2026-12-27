@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `npx pandexai app`: PandexAI as an app in the browser, with buttons instead of commands and
+  without any AI. Drop files into the window, clean, combine, check, compare and analyze them,
+  and read the result in plain words. It runs only on your computer and starts with a
+  double-click after the first time. `/pandex app` opens it from an AI CLI.
+  - Dashboards for the whole team: turn on sharing and colleagues open them in their own
+    browser with one address and a password. They get only the columns the charts use.
+  - A cleaned or combined file, and every dashboard, is made again when the file it comes from
+    changes. A clean file that was corrected by hand is left alone.
+  - The company's name, color and logo are set once, for every new dashboard.
+- PandexAI as a plugin for the Claude app: `python tools/build_claude_plugin.py` writes
+  `dist/pandexai-for-claude.zip`. Add a file to a chat and say what you want.
 - `/pandex dashboard [file]`: an interactive dashboard in a single HTML file that works
   without internet. Key figures with their change, line, column, bar, stacked, share and
   heatmap charts, and tables. Clicking a bar or a month filters everything else.
@@ -16,6 +27,10 @@ All notable changes to this project are documented here. The format follows
   - The layout can be kept in `pandex-dashboard.txt` to build the same dashboard from new
     data, or from another company's.
   - `--locked` leaves out the editor and every column that isn't shown, for sharing.
+
+### Changed
+- A dashboard made from a cleaned or combined file is named after the original file, not
+  "Cleaned" or "Gathered".
 
 ## [0.2.0] - 2026-12-26
 

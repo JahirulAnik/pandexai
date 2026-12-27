@@ -19,7 +19,7 @@ averages and ordinary outliers. An extreme value here lies twice as far out.
 1. Run: python scripts/anomalies.py <file1> [<file2> ...]
    or, with no filenames, for the files gather last combined:
    python scripts/anomalies.py
-   (use the project's .pandex/venv Python interpreter, not the system one)
+   (SKILL.md says which Python to use)
    Option: --period day|week|month|quarter|year for the timeline.
 2. The script prints a JSON report. Fields to look for:
    - relationships: only with two or more files. One entry per pair that belongs

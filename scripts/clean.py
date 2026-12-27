@@ -1,4 +1,3 @@
-import argparse
 import json
 import math
 import os
@@ -7,7 +6,9 @@ import sys
 
 import pandas as pd
 from cleaner import clean_dataframe, parse_fill_rules
-from loaders import load_dataframe, split_sheet
+from command import CommandLine
+from discovery import split_sheet
+from loaders import load_dataframe
 
 # Besides cleaning, this file holds what every other command shares: opening a
 # file, writing a workbook, finding the last gathered file, and printing the report.
@@ -198,18 +199,6 @@ def resolve_input_path(argv, cwd, script_name="clean.py"):
             f"'python {script_name} <path-to-file>' instead."
         )
     return candidate
-
-class CommandLine(argparse.ArgumentParser):
-    """argparse, except that a mistyped command raises ValueError, so it reaches the
-    user as a JSON error like every other problem."""
-
-    def __init__(self, script_name, usage):
-        super().__init__(prog=script_name, usage=usage, add_help=False, allow_abbrev=False)
-        self.add_argument("files", nargs="*")
-
-    def error(self, message):
-        raise ValueError(f"{message[0].upper()}{message[1:]}. Usage: python {self.prog} {self.usage}")
-
 
 def json_safe(value):
     """Dates, numpy numbers and missing values in a form every JSON reader accepts."""

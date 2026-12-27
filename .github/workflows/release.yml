@@ -43,7 +43,10 @@ jobs:
       - run: npm publish --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Build the plugin for the Claude app
+        run: python3 tools/build_claude_plugin.py
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+          files: dist/pandexai-for-claude.zip

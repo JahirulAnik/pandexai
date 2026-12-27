@@ -54,6 +54,12 @@ def read_logo(path):
         return f"data:image/{LOGO_TYPES[extension]};base64,{base64.b64encode(f.read()).decode('ascii')}"
 
 
+def source_name(path):
+    """What the data is called for people. "cleaned.xlsx" says nothing, the folder it is in does."""
+    made = re.fullmatch(r"(.+)_(cleaned|gathered)_results", os.path.basename(os.path.dirname(path)))
+    return made[1] if made else os.path.basename(path)
+
+
 def build_page(data):
     """Puts the data, the style and the script into one file that works without internet."""
     def part(name):
@@ -109,10 +115,10 @@ def dashboard_file(path, visuals=(), filters=(), title=None, color=None, logo=No
         if column is not None and column not in dates:
             filter_columns.append(column)
 
-    stem = os.path.splitext(os.path.basename(path.replace("::", "_")))[0]
+    stem = os.path.splitext(source_name(path).replace("::", "_"))[0]
     title = title or layout.get("title") or pretty(stem)[:1].upper() + pretty(stem)[1:]
     data = {
-        "title": title, "source": os.path.basename(path), "built": date.today().isoformat(), "rowCount": len(df),
+        "title": title, "source": source_name(path), "built": date.today().isoformat(), "rowCount": len(df),
         "color": read_color(color or layout["color"]) if color or layout.get("color") else None,
         "logo": read_logo(logo or layout["logo"]) if logo or layout.get("logo") else None,
         "locked": locked, **pack(table, dates, parsed, list(dict.fromkeys(filter_columns)), only_shown=locked),

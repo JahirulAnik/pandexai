@@ -40,7 +40,7 @@ gather just produced, so they can be chained.
 1. Run: python scripts/gather.py <file1> <file2> [file3 ...]
    or, with no filenames, to auto-combine everything in the project:
    python scripts/gather.py
-   (use the project's .pandex/venv Python interpreter, not the system one)
+   (SKILL.md says which Python to use)
    Option, when the user says which column belongs together:
    - --on <column>, or --on <column in file 1>=<column in file 2> if the names
      differ, e.g. --on id=customer_id

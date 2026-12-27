@@ -2,30 +2,10 @@ import json
 import os
 
 from clean import CommandLine, open_table, results_folder, run_command, write_workbook
+from discovery import EXCEL_EXTENSIONS, discover_data_files, split_sheet
 from gatherer import display_names, gather_dataframes
-from loaders import EXCEL_EXTENSIONS, sheets_with_data, split_sheet
+from loaders import sheets_with_data
 
-DATA_EXTENSIONS = {".csv", ".xlsx", ".xls", ".json"}
-SETTINGS_FILES = {
-    "package.json", "package-lock.json", "tsconfig.json", "jsconfig.json", "composer.json", "manifest.json",
-}
-
-def discover_data_files(directory):
-    """Returns a sorted list of data-file names (CSV/Excel/JSON) directly
-    inside `directory`. Not recursive, and skips hidden files/folders, the
-    "~$" lock files Excel leaves while a workbook is open, and well-known
-    settings files such as package.json - used when "/pandex gather" is run
-    with no filenames, to auto-combine every data file sitting in the current
-    project."""
-    found = []
-    for entry in os.scandir(directory):
-        if not entry.is_file():
-            continue
-        if entry.name.startswith((".", "~$")) or entry.name.lower() in SETTINGS_FILES:
-            continue
-        if os.path.splitext(entry.name)[1].lower() in DATA_EXTENSIONS:
-            found.append(entry.name)
-    return sorted(found)
 
 def expand_sheets(paths, cwd):
     """Replaces "book.xlsx::*" by every sheet of the workbook that has data. A single

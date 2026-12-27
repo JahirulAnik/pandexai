@@ -1,0 +1,78 @@
+import os
+import socket
+import socketserver
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from app_workspace import SCRIPTS, Problem
+
+# What the app's own server and the one for colleagues have in common.
+
+WEB = os.path.join(SCRIPTS, "web")
+TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+         ".svg": "image/svg+xml", ".png": "image/png"}
+PAGE_RULES = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
+    "frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+)
+# A dashboard is shown in a frame of its own. It can run and print, but it can't reach the server.
+DASHBOARD_RULES = "sandbox allow-scripts allow-modals allow-downloads"
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    # On Windows, reusing an address would let two programs answer on the same port.
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        if os.name == "nt":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        # The usual server_bind looks up this computer's name in the network, which can take seconds.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server_version, sys_version = "PandexAI", ""
+    timeout = 60
+
+    def log_message(self, *args):
+        pass
+
+    def send(self, content, kind="application/json", status=200, headers=()):
+        data = content if isinstance(content, bytes) else content.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        for name, value in headers:
+            self.send_header(name, value)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    def send_web(self, name, rules, status=200, headers=()):
+        with open(os.path.join(WEB, name), "rb") as f:
+            self.send(f.read(), TYPES[os.path.splitext(name)[1]], status, [("Content-Security-Policy", rules), *headers])
+
+    def redirect(self, address, headers=()):
+        self.send(b"", "text/plain", 303, [("Location", address), *headers])
+
+    def cookie(self, name):
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            key, _equals, value = part.strip().partition("=")
+            if key == name:
+                return value
+        return ""
+
+    def body_length(self, limit):
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            length = -1
+        if not 0 <= length <= limit or self.headers.get("Transfer-Encoding"):
+            self.close_connection = True  # the rest of the request can't be trusted
+            raise Problem("This is too big, or it didn't arrive completely.")
+        return length

@@ -21,9 +21,12 @@ the product.
 ## Repository layout
 
 ```
-bin/pandex.js              npx installer: creates .pandex/venv, installs pandas+openpyxl,
-                           copies SKILL.md, commands/, scripts/, .claude/ into the user's project
+bin/pandex.js              npx installer. "init" creates .pandex/venv, installs pandas+openpyxl, and copies
+                           SKILL.md, commands/, scripts/, .claude/ into the user's project. "app" puts the scripts
+                           into .pandex/program, writes the start file, and opens the app
 scripts/
+  discovery.py, command.py what counts as a data file, and reading a command line. Both work without pandas,
+                           so that the app opens at once
   loaders.py               load_dataframe(path) -> (df, duplicate_column_names, notes)
   cleaner.py               pure-pandas transforms + clean_dataframe() orchestrator, date and ID helpers
   clean.py                 CLI entry: clean_file(path) -> writes <name>_cleaned_results/*.xlsx, prints JSON.
@@ -45,6 +48,16 @@ scripts/
   dashboard.py             CLI entry: dashboard_file(path) -> writes <name>_dashboard_results/dashboard.html
   dashboard_page.*         the page itself: HTML, CSS and plain JavaScript without libraries. The first half of
                            the script only calculates, and runs in Node.js for the tests
+  app.py                   starts, finds and closes the app of a folder. "--serve" is the part that keeps running
+  app_server.py            the app's own server, for one browser on this computer: the key, the addresses, the actions
+  app_team.py              the server for colleagues: a password, the shared dashboards, and nothing else
+  app_http.py              what both servers have in common (headers, limits, the rules for pages)
+  app_workspace.py         the folder as the app sees it: files, runs, reports, dashboards, keeping them up to date.
+                           Runs the scripts above, each in a process of its own
+  web/                     the app's pages. base.css has the colors, report.js turns reports into sentences,
+                           app.js is the window, team.* and sign-in.html are for colleagues
+claude/                    what is different in the plugin for the Claude app: SKILL.md, README, manifest, icon
+tools/build_claude_plugin.py  puts claude/, commands/ and scripts/ (without the app) into dist/pandexai-for-claude.zip
 commands/*.md              per-command instructions for the AI (input, how to run, JSON fields, tone)
 .claude/commands/pandex.md the /pandex slash command router
 SKILL.md                   the top-level skill file the AI reads first
@@ -87,8 +100,8 @@ input file. Don't commit new ones.
 
 | What | Command | Notes |
 |---|---|---|
-| Lint | `ruff check scripts tests` | `ruff check --fix` auto-fixes import order |
-| Tests | `pytest` (or `npm test`) | About a minute. Real-data tests and CLI tests run the scripts as subprocesses, exactly like the AI does |
+| Lint | `ruff check scripts tests tools` | `ruff check --fix` auto-fixes import order |
+| Tests | `pytest` (or `npm test`) | About two minutes. Real-data tests and CLI tests run the scripts as subprocesses, exactly like the AI does |
 
 CI runs both on every push and PR (see below). Please run them before opening a PR.
 
@@ -109,6 +122,11 @@ The rule: test against real data, not data invented to pass. There is no smoke t
   `tests/test_dashboard.py` runs both on real data with random filters and compares every
   number, so a new kind of visual needs an entry in its `VISUALS` list. Those tests need
   Node.js and are skipped without it. How the page looks has to be checked in a browser.
+- **The app.** `tests/test_app.py` is mostly about who can reach what: the key, other web pages,
+  paths that lead outside the folder, and what colleagues get to see. A new address in one of the
+  servers needs a test there. `tests/test_app_report.py` runs the commands on real data and reads
+  the sentences the app makes of them, so a new field in a report needs a sentence in
+  `web/report.js` too. How the app looks has to be checked in a browser, in light and dark.
 - **The JSON contract** (field names, exit codes, output file names, friendly error
   text) is in `tests/test_scripts_cli.py`. `test_fixtures/` holds only inputs that cannot
   be downloaded: an empty file, a corrupted `.xlsx`, a latin-1 export, and one hand-made
@@ -141,7 +159,10 @@ The rule: test against real data, not data invented to pass. There is no smoke t
    what to say to the user. Copy the structure of `commands/clean.md`.
 3. Add a row to the table in `.claude/commands/pandex.md` and a line to `SKILL.md`.
 4. Unit tests in `tests/test_<name>er.py`, and a real-data test in `tests/test_real_data.py`.
-5. Nothing in `bin/pandex.js` needs to change: it copies whole directories.
+5. In the app: an entry in `COMMANDS` and `command_line()` in `app_workspace.py`, in `TOOLS` in
+   `web/app.js`, and in `EXPLAIN` in `web/report.js`. In the Claude plugin: a row in
+   `claude/SKILL.md`. Tests fail if one of these is missing.
+6. Nothing in `bin/pandex.js` needs to change: it copies whole directories.
 
 ### Adding a cleaning rule
 
@@ -164,6 +185,18 @@ Mistakes we have already made, so you do not have to:
   `7.0` or `"7"`. Compare `join_key()` or `combined_key()` values instead.
 - Joining two "many" sides. One customer with 3 orders and 3 payments becomes 9 rows, and
   every total is three times too high. Only look things up where the key is unique.
+
+## The app: design and safety
+
+- Colors come from `web/base.css` only. They are one scale from spruce to mint, written in OKLCH,
+  with persimmon for the one thing to do next. Text needs a contrast of 4.5:1 in both themes, and
+  a state is never shown by color alone.
+- Write what a button does ("Clean this file"), what went wrong and what helps. No technical words,
+  no exclamation marks.
+- Values from files only reach the page as text (`textContent`), never as HTML.
+- The app's server listens on 127.0.0.1 and needs its key for everything. The team's server must
+  never get a way to the files, the reports or the commands.
+- Dashboards run in a sandboxed frame, because they hold data from files.
 
 ## Style
 

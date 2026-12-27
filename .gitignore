@@ -219,4 +219,7 @@ __marimo__/
 
 # PandexAI
 .pandex/
+/try-app/
+# How the preview starts here. It holds paths of this one computer.
+.claude/launch.json
 *.tgz
