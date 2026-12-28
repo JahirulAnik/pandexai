@@ -47,6 +47,10 @@ All notable changes to this project are documented here. The format follows
 - Dates without a time are written to Excel files as days, without 00:00:00.
 - In the app, a report comes before its buttons when there is no room for both side by side.
 
+### Fixed
+- Dropping a file into the app that isn't a table, such as a PDF, now says so. Before, it said
+  that the file might be open in another program.
+
 ## [0.3.0] - 2026-12-27
 
 ### Added

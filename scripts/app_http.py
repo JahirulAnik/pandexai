@@ -32,10 +32,31 @@ class Server(ThreadingHTTPServer):
         self.server_name, self.server_port = self.server_address[:2]
 
 
+class Body:
+    """What a page sends, and how much of it is still on its way."""
+
+    def __init__(self, source, length):
+        self.source, self.left = source, length
+
+    def read(self, size):
+        part = self.source.read(min(size, self.left))
+        self.left -= len(part)
+        return part
+
+    def forget(self):
+        """Takes in the rest, which nobody needs. Closing the connection on it would make the answer get lost."""
+        try:
+            while self.left and self.read(1 << 20):
+                pass
+        except OSError:
+            pass  # the page is gone
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version, sys_version = "PandexAI", ""
     timeout = 60
+    unwanted = 100_000  # a refused message is taken in up to this length
 
     def log_message(self, *args):
         pass
@@ -84,12 +105,11 @@ class Handler(BaseHTTPRequestHandler):
         return ""
 
     def refuse(self):
-        """Says no to somebody who may not be here. A short message is read first: closing the
-        connection on it would make the answer get lost."""
+        """Says no to somebody who may not be here."""
         self.close_connection = True
         length = self.headers.get("Content-Length", "")
-        if length.isdecimal() and int(length) <= 100_000:
-            self.rfile.read(int(length))
+        if length.isdecimal() and int(length) <= self.unwanted:
+            Body(self.rfile, int(length)).forget()
         self.send(json.dumps({"error": "Open PandexAI again."}), status=403)
 
     def body_length(self, limit):
@@ -97,7 +117,10 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", ""))
         except ValueError:
             length = -1
-        if not 0 <= length <= limit or self.headers.get("Transfer-Encoding"):
+        in_pieces = self.headers.get("Transfer-Encoding")
+        if not 0 <= length <= limit or in_pieces:
             self.close_connection = True  # the rest of the request can't be trusted
+            if 0 <= length <= self.unwanted and not in_pieces:
+                Body(self.rfile, length).forget()
             raise Problem("This is too big, or it didn't arrive completely.")
         return length

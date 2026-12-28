@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from app_ai import Connection
 from app_chat import Chat
-from app_http import DASHBOARD_RULES, PAGE_RULES, TYPES, WEB, Handler, Server
+from app_http import DASHBOARD_RULES, PAGE_RULES, TYPES, WEB, Body, Handler, Server
 from app_prepare import Prepare
 from app_sources import ENGINES, Sources, choose_folder
 from app_sql import Worksheets
@@ -28,6 +28,8 @@ IDLE_TICKS = 120
 
 
 class AppHandler(Handler):
+    unwanted = 1 << 30  # only this computer can send something
+
     def allowed(self):
         app = self.server.app
         # Another web page could point its own name at this computer. Then the name is wrong.
@@ -74,12 +76,12 @@ class AppHandler(Handler):
         query = {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
 
         def add():
-            length = self.body_length(1 << 40)
+            body = Body(self.rfile, self.body_length(1 << 40))
             try:
-                return self.server.app.workspace.add(query.get("name", ""), self.rfile, length, query.get("if_exists", "ask"))
-            except Problem:
-                self.close_connection = True  # part of the file may still be on its way
-                raise
+                return self.server.app.workspace.add(query.get("name", ""), body, body.left, query.get("if_exists", "ask"))
+            finally:
+                body.forget()
+                self.close_connection = self.close_connection or body.left > 0
 
         self.answer(add)
 

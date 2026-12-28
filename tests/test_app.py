@@ -354,6 +354,18 @@ def test_a_file_goes_through_the_whole_app(client, tmp_path):
     assert [d["title"] for d in state["dashboards"]] == ["Ship"] and [f["id"] for f in state["files"]] == ["ship.csv"]
 
 
+def test_the_reason_arrives_when_something_is_refused(client, tmp_path, monkeypatch):
+    # The answer comes while a big file is still on its way.
+    for size in (2, 5_000_000):
+        status, answer, _answer = client("PUT", "/api/file?name=scan.pdf", bytes(size))
+        assert status == 400 and "something else" in answer["error"]
+        assert client("PUT", "/api/file?name=scan.csv", bytes(size), {"X-Pandexai": "app"})[0] == 403
+    monkeypatch.setattr(app_server, "MAX_MESSAGE", 1000)
+    status, answer, _answer = client("POST", "/api/source/paste", {"text": "a" * 5_000_000})
+    assert status == 400 and "too big" in answer["error"]
+    assert client("GET", "/api/state")[1]["files"] == [] and not list(tmp_path.glob("scan*"))
+
+
 def test_it_closes_by_itself_when_nobody_uses_it(tmp_path, monkeypatch):
     monkeypatch.setattr(app_server, "IDLE_TICKS", 3)
     monkeypatch.setattr(app_server.time, "sleep", lambda seconds: None)
