@@ -59,6 +59,11 @@ CASES = [
     ("profile", ["uci_adult_sample.csv"], {}), ("profile", ["test_all_cases_v2.csv"], {}), ("analyze", ["northwind_orders.csv"], {}), ("analyze", ["titanic.csv"], {}),
     ("validate", ["example_orders.csv"], {}), ("validate", ["titanic.csv"], {"rules": ["Age >= 18", "Name is unique", "Fare is a number"]}),
     ("compare", ["northwind_orders.csv"], {}), ("compare", ["example_orders.csv"], {"period": "quarter"}),
+    ("calculate", ["example_orders.csv"], {"what": ["total amount", "number of rows"], "by": ["month"]}),
+    ("calculate", ["example_orders.csv"], {"what": ["total amount"], "by": ["customer_id"], "bottom": 5, "only": ["month >= 2025-06"], "save": "Small customers"}),
+    ("calculate", ["example_orders.csv"], {"what": ["average amount"], "by": ["month", "region"]}), ("calculate", ["example_orders.csv"], {"by": ["region", "payment"]}),
+    ("calculate", ["titanic.csv"], {"rows": True, "sort": "Fare", "top": 3}), ("calculate", ["titanic.csv"], {"rows": True, "only": ["Age is blank"]}),
+    ("calculate", ["titanic.csv"], {"what": ["average Age, highest Fare"]}), ("calculate", ["titanic.csv"], {"only": ["Age > 200", "Sex = male"]}),
     ("anomalies", ["example_orders.csv", "example_customers.csv"], {}), ("anomalies", ["openflights_airlines.csv"], {}),
 ]
 
@@ -77,7 +82,7 @@ def test_every_command_can_be_explained():
     assert set(re.findall(r"(\w+):", listed)) == set(COMMANDS)
     page = (SCRIPTS_DIR / "web" / "app.js").read_text(encoding="utf-8")
     tools = re.search(r"const TOOLS = \{(.+?)\n  \};", page, re.DOTALL)[1]
-    assert set(re.findall(r"^    (\w+): \{", tools, re.MULTILINE)) == {*COMMANDS, "dashboard"}
+    assert set(re.findall(r"^    (\w+): \{", tools, re.MULTILINE)) == {*COMMANDS, "dashboard", "prepare"}
 
 
 def test_the_numbers_are_the_ones_from_the_report(tmp_path):
@@ -88,6 +93,27 @@ def test_the_numbers_are_the_ones_from_the_report(tmp_path):
     assert told["detail"] == f"{report['original_row_count']} rows before, {report['final_row_count']} now."
     assert [f["name"] for f in told["files"]] == ["cleaned.xlsx", "duplicates.xlsx", "conflicts.xlsx", "missing_values.xlsx", "empty_rows.xlsx"]
     assert told["next"][0] == {"tool": "dashboard", "file": report["cleaned_file"], "label": "Make a dashboard from the clean file"}
+
+
+@pytest.mark.parametrize(("options", "headline"), [
+    ({"what": ["total amount"]}, "The total amount is 1,250.50."),
+    ({"what": ["number of different region"], "only": ["amount > 90"]}, "The number of different regions is 2."),
+    ({}, "The file has 4 rows."),
+    ({"only": ["region = north"]}, "2 rows meet the condition."),
+    ({"only": ["region = north", "amount > 5000"]}, "No row meets all of these conditions."),
+    ({"what": ["total amount"], "by": ["region"]}, "“South” is at the top with a total amount of 1,100."),
+    ({"what": ["average amount"], "by": ["region"], "bottom": 1}, "“North” is at the bottom with an average amount of 75.25."),
+    ({"by": ["month"]}, "January 2025 is at the top with 3 rows."),
+    ({"what": ["total amount"], "by": ["month", "region"]}, "“South” in January 2025 is at the top with a total amount of 1,000."),
+    ({"rows": True, "sort": "amount", "top": 1}, "The row with the highest “amount”."),
+    ({"rows": True, "only": ["month = 2025-02"]}, "1 row meets the condition."),
+])
+def test_what_was_calculated_in_one_sentence(tmp_path, options, headline):
+    (tmp_path / "sales.csv").write_text("day,region,amount\n2025-01-01,North,100\n2025-01-15,North,50.5\n2025-01-31,South,1000\n2025-02-28,South,100\n")
+    entry = run(tmp_path, "calculate", "sales.csv", **options)
+    [told] = explain([entry])
+    check(entry, told, tmp_path)
+    assert told["headline"] == headline
 
 
 def test_two_versions_of_a_file(tmp_path):
@@ -130,3 +156,23 @@ def test_a_file_without_rows(tmp_path):
     for command in ("clean", "profile", "analyze", "validate", "compare"):
         [told] = explain([run(tmp_path, command, "empty.csv")])
         assert told["headline"] == "This file has column names but no rows." and told["sections"] == []
+
+
+def test_how_the_text_of_the_ai_is_read():
+    if shutil.which("node") is None:
+        pytest.skip("needs Node.js")
+
+    def read(code):
+        proc = subprocess.run(["node", "-e", f"const {{blocks, inline, money}} = require(process.argv[1]); console.log(JSON.stringify({code}))", str(SCRIPTS_DIR / "web" / "chat.js")],
+                              capture_output=True, text=True, encoding="utf-8")
+        assert proc.returncode == 0, proc.stderr
+        return json.loads(proc.stdout)
+
+    text = "Your best customer is **C005**.\nReally.\n\n### Then\n- one\n- two\n   goes on\n\n- three\n1. first\n2) second\n\n| a | b |\n|---|:-:|\n| 1 | 2 |\n\n<b>Bye</b>"
+    assert read(f"blocks({json.dumps(text)})") == [
+        {"kind": "p", "text": "Your best customer is **C005**.\nReally."}, {"kind": "p", "text": "**Then**"}, {"kind": "ul", "items": ["one", "two goes on", "three"]},
+        {"kind": "ol", "items": ["first", "second"]}, {"kind": "table", "rows": [["a", "b"], ["1", "2"]]}, {"kind": "p", "text": "<b>Bye</b>"}]
+    pieces = read('inline("Up **47% to 1,234** from `47` or 1,234.5 and 147", ["47", "1,234"])')
+    assert [(p["text"], p["strong"], p["unsure"]) for p in pieces] == [
+        ("Up ", False, False), ("47", True, True), ("% to ", True, False), ("1,234", True, True), (" from ", False, False), ("47", False, True), (" or 1,234.5 and 147", False, False)]
+    assert read("[0.004, 0.012, 0.6, 1.234].map(money)") == ["less than 1 cent", "about 1 cent", "about 60 cents", "about $1.23"]

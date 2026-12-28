@@ -3,7 +3,7 @@
 // chosen by rules, and every number comes from the report. The page only draws what this returns,
 // so all of it can be tested without a browser.
 
-const STEPS = { clean: "Cleaned", gather: "Combined", profile: "Quick look", analyze: "Analysis", validate: "Rule check", compare: "Comparison", anomalies: "Problem search" };
+const STEPS = { clean: "Cleaned", gather: "Combined", profile: "Quick look", analyze: "Analysis", calculate: "Calculation", validate: "Rule check", compare: "Comparison", anomalies: "Problem search" };
 
 const count = (n, one, many = `${one}s`) => `${fmt.number(n)} ${n === 1 ? one : many}`;
 const quoted = name => `“${name}”`;
@@ -25,6 +25,8 @@ function formatter(language) {
   };
   return {
     number,
+    // Somebody who asks for one number wants all of it: 1,250.50 and not 1,251.
+    exact: n => Number.isInteger(n) || Math.abs(n) < 1 ? number(n, 4) : new Intl.NumberFormat(language, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n),
     percent: (n, signed = false) => `${signed && n > 0 ? "+" : ""}${number(n, Math.abs(n) < 10 ? 1 : 0)}%`,
     signed: n => `${n > 0 ? "+" : ""}${number(n)}`,
     // Periods as pandas writes them: 2025, 2025Q1, 2025-03, 2025-03-01, 2025-03-03/2025-03-09.
@@ -43,12 +45,13 @@ function formatter(language) {
 function fileNotes(report, name = null) {
   const notes = [], where = name ? `${name}: ` : "";
   const add = (tone, text) => notes.push({ tone, text: where + text });
-  if (report.header_note) add("bad", "The table doesn't start in the first row, so these results aren't usable. Delete the rows above the column names, save the file and add it again.");
+  if (report.header_note) add("bad", "The table doesn't start in the first row, so these results aren't usable. Open “Prepare” and choose “Use a row as the names”, or delete the rows above the column names in the file.");
   if (report.malformed_rows_skipped) {
     const rows = report.malformed_row_numbers || [], all = report.malformed_rows_skipped;
     add("warn", `${count(all, "line")} could not be read and ${all === 1 ? "is" : "are"} missing here, because of too many commas. ${rows.length < all ? "The first ones are lines" : rows.length === 1 ? "It is line" : "They are lines"} ${joined(rows.slice(0, 8).map(n => fmt.number(n)))} of the file.`);
   }
   if (report.sheet_note) add("info", "The workbook has more sheets. Only the first one was used.");
+  if (report.records_note) add("info", "The rows were found inside a bigger document. What stands around them was left out.");
   if (report.encoding_note) add("info", "The file is saved in an older text format, so special letters may look wrong.");
   if ((report.duplicate_column_names || report.duplicate_column_names_found || []).length)
     add("info", `Some columns share a name: ${joined((report.duplicate_column_names || report.duplicate_column_names_found).map(quoted))}. They were numbered to tell them apart.`);
@@ -270,6 +273,82 @@ function explainAnalyze(report, entry) {
   };
 }
 
+function explainCalculate(report, entry) {
+  const { conditions = [], rows_used: used, row_count: all, overall, groups, rows, grouped_by: names = [], measures = [] } = report;
+  const file = entry.files[0], options = entry.options || {}, notes = [], sections = [], where = conditions.map(c => c.condition);
+  const isLowest = /lowest first$/.test(report.order || ""), isRanked = /(highest|lowest) first$/.test(report.order || "");
+  // "with a total amount of 12", but "with 12 rows".
+  const amounts = (label, n) => label === "number of rows" ? count(n, "row") : `${/^[aeiou]/i.test(label) ? "an" : "a"} ${label} of ${fmt.exact(n)}`;
+  const isPeriod = name => report.period && (name === report.period || name.startsWith(`${report.period} of `));
+  const called = (name, value) => isPeriod(name) ? fmt.period(value) : value === "(blank)" ? value : quoted(value);
+  const result = {
+    headline: "", notes, sections, files: [[report.saved_file, "The complete result"]],
+    detail: where.length ? `Only rows where ${joined(where)}. ${used === 1 ? "That is 1" : `Those are ${fmt.number(used)}`} of ${fmt.number(all)}.` : `From all ${count(all, "row")}.`,
+    next: [{ tool: "dashboard", file, label: "Follow this in a dashboard" }],
+  };
+  for (const c of conditions) if (c.rows_left_out_because_blank) {
+    const n = c.rows_left_out_because_blank;
+    notes.push({ tone: "info", text: `${count(n, "row")} ${n === 1 ? "has" : "have"} no value for ${quoted(c.condition)} and ${n === 1 ? "was" : "were"} left out.` });
+  }
+  if (!used) {
+    result.headline = where.length > 1 ? "No row meets all of these conditions." : "No row meets this condition.";
+    if (where.length > 1) sections.push({ title: "One by one", table: { head: [{ label: "Condition" }, ...right("Rows that meet it")], rows: conditions.map(c => [{ text: c.condition, strong: true }, fmt.number(c.rows_that_meet_it)]) } });
+    return result;
+  }
+
+  if (rows) {
+    const columns = Object.keys(rows[0]).slice(0, 13), total = rows.length + (report.rows_not_listed || 0), ends = options.sort && (options.top || options.bottom);
+    result.headline = ends ? `The ${total === 1 ? "row" : count(total, "row")} with the ${isLowest ? "lowest" : "highest"} ${quoted(options.sort)}.`
+      : where.length ? `${capital(count(used, "row"))} ${used === 1 ? "meets" : "meet"} ${where.length > 1 ? "all conditions" : "the condition"}.` : `The file has ${count(all, "row")}.`;
+    sections.push({ title: "The rows", text: `${report.rows_not_listed ? `The first ${rows.length} of ${fmt.number(total)}. ` : ""}Row numbers are the ones you see in Excel.`, table: {
+      head: columns.map(label => ({ label: label === "row" ? "Row" : label, right: rows.every(r => typeof r[label] === "number") })),
+      rows: rows.map(r => columns.map((c, i) => r[c] === null || r[c] === "" ? { text: "blank", tone: "quiet" } : { text: String(r[c]), strong: i === 1 })),
+    } });
+    return result;
+  }
+
+  const [label, value] = Object.entries(overall)[0];
+  if (!groups) {
+    result.headline = value === null ? `There is no ${label}, because all the values are missing.`
+      : label !== "number of rows" ? `The ${label} is ${fmt.exact(value)}.` : where.length ? `${capital(count(value, "row"))} ${value === 1 ? "meets" : "meet"} ${where.length > 1 ? "all conditions" : "the condition"}.` : `The file has ${count(value, "row")}.`;
+    if (Object.keys(overall).length > 1) sections.push({ title: "The result", table: { head: [{ label: "What" }, ...right("Value")], rows: Object.entries(overall).map(([name, n]) => [{ text: capital(name), strong: true }, fmt.exact(n)]) } });
+    return result;
+  }
+
+  const first = measures[0], known = groups.filter(g => g[first] !== null);
+  const best = isRanked ? known[0] : known.reduce((a, b) => b[first] > a[first] ? b : a, known[0]);
+  if (best) {
+    const whole = names.map(name => called(name, best[name])).sort((a, b) => names.length > 1 && report.period ? a.startsWith("“") ? -1 : 1 : 0);
+    result.headline = `${capital(whole.join(report.period ? " in " : " and "))} ${names.length > 1 && !report.period ? "together are" : "is"} at the ${isLowest ? "bottom" : "top"} with ${amounts(first, best[first])}.`;
+  } else result.headline = `There is no ${first}, because all the values are missing.`;
+  const latest = report.latest_complete;
+  if (latest) {
+    const change = latest.percent_change;
+    result.detail += ` ${capital(fmt.period(latest.period))} had ${amounts(first, latest.value)}${change === null ? `, after ${fmt.exact(latest.value_before)} in ${fmt.period(latest.period_before)}` : change ? `, ${fmt.percent(Math.abs(change))} ${change > 0 ? "more" : "less"} than ${fmt.period(latest.period_before)}` : `, the same as ${fmt.period(latest.period_before)}`}.`;
+  }
+  if (report.incomplete_periods) notes.push({ tone: "warn", text: `${capital(joined(report.incomplete_periods.map(fmt.period)))} ${report.incomplete_periods.length === 1 ? "is" : "are"} only partly in the file, so the numbers there are too low.` });
+  if (report.rows_without_a_date) notes.push({ tone: "warn", text: `${count(report.rows_without_a_date, "row")} without a date ${report.rows_without_a_date === 1 ? "is" : "are"} left out.` });
+  for (const blank of report.blank_groups_left_out || []) notes.push({ tone: "info", text: `Rows without ${quoted(names.find(n => blank[n] === "(blank)"))} are not in the ranking. Together they have ${amounts(first, blank[first])}.` });
+
+  const title = capital(`${joined(measures)} by ${joined(names)}`), across = [...new Set(groups.map(g => g[names[1]]))];
+  if (names.length === 2 && measures.length === 1 && !isRanked && across.length <= 8) {
+    // Months down and regions across is easier to read than a long list of pairs.
+    const down = [...new Set(groups.map(g => g[names[0]]))], at = new Map(groups.map(g => [JSON.stringify([g[names[0]], g[names[1]]]), g[first]]));
+    sections.push({ title, table: {
+      head: [{ label: capital(names[0]) }, ...right(...across.map(v => isPeriod(names[1]) ? capital(fmt.period(v)) : v))],
+      rows: down.map(d => [{ text: isPeriod(names[0]) ? capital(fmt.period(d)) : d, strong: true }, ...across.map(a => { const n = at.get(JSON.stringify([d, a])); return n === undefined || n === null ? { text: "", tone: "quiet" } : fmt.exact(n); })]),
+    } });
+  } else {
+    const share = "percent of all" in groups[0], listed = groups.length + (report.groups_not_listed || 0);
+    sections.push({ title, text: report.groups_not_listed ? `${isRanked ? "The first" : "The newest"} ${groups.length} of ${fmt.number(listed)}.` : null, table: {
+      head: [...names.map(name => ({ label: capital(name) })), ...right(...measures.map(capital), ...(share ? ["Share"] : []))],
+      rows: groups.map(g => [...names.map((name, i) => ({ text: isPeriod(name) ? capital(fmt.period(g[name])) : g[name], strong: i === 0 })), ...measures.map(m => fmt.exact(g[m])),
+        ...(share ? [{ text: fmt.percent(g["percent of all"] ?? 0), bar: (g["percent of all"] ?? 0) / 100 }] : [])]),
+    } });
+  }
+  return result;
+}
+
 function explainValidate(report) {
   const { rules_failed: failed, rules_passed: passed, rules_not_checked: skipped } = report, all = failed + passed + skipped;
   const notes = [];
@@ -412,7 +491,7 @@ function explainAnomalies(report, entry) {
   };
 }
 
-const EXPLAIN = { clean: explainClean, gather: explainGather, profile: explainProfile, analyze: explainAnalyze, validate: explainValidate, compare: explainCompare, anomalies: explainAnomalies };
+const EXPLAIN = { clean: explainClean, gather: explainGather, profile: explainProfile, analyze: explainAnalyze, calculate: explainCalculate, validate: explainValidate, compare: explainCompare, anomalies: explainAnomalies };
 
 function explain(entry, language = "en") {
   fmt = formatter(language);

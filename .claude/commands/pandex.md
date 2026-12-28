@@ -1,5 +1,5 @@
 ---
-description: Run PandexAI commands (clean, gather, profile, analyze, validate, compare, anomalies, dashboard, app) for deterministic data work
+description: Run PandexAI commands (fetch, clean, gather, prepare, profile, analyze, calculate, sql, validate, compare, anomalies, dashboard, app) for deterministic data work
 ---
 
 # Pandex
@@ -11,10 +11,14 @@ the user's own words ("fill age with the average", "this year with last year").
 
 | Subcommand | Script | Files | What it does |
 |---|---|---|---|
+| fetch | scripts/fetch.py | a web address, a folder, or a database | gets data from somewhere else into the project |
 | clean | scripts/clean.py | one, or none | fixes duplicates, blanks and formatting |
 | gather | scripts/gather.py | two or more, one workbook, or none | combines files, or the sheets of a workbook |
+| prepare | scripts/prepare.py | one, or none | changes the table step by step, like Power Query |
 | profile | scripts/profile.py | one, or none | quick look at every column |
 | analyze | scripts/analyze.py | one, or none | trends, correlations, group comparisons, outliers |
+| calculate | scripts/calculate.py | one, or none | one exact answer: a number, a ranking, or the rows that meet conditions |
+| sql | scripts/sql.py | none, a query instead | answers a question in SQL, with every file as a table |
 | validate | scripts/validate.py | one, or none | checks the data against rules |
 | compare | scripts/compare.py | two, one, or none | what changed between two files or periods |
 | anomalies | scripts/anomalies.py | one or more, or none | what doesn't fit, inside and between files |

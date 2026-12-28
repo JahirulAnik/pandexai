@@ -337,6 +337,38 @@ def typed_view(df):
     return typed
 
 
+def exact_view(df):
+    """A table whose columns have their real types, without hiding anything: text only becomes a number or
+    a date if every value in the column is one. Returns (table, {column: how many values are no date})."""
+    typed, table, odd = typed_view(df), df.copy(), {}
+    for col in table.columns:
+        values = typed[col]
+        if pd.api.types.is_float_dtype(values):
+            known = values.dropna()
+            is_whole = len(known) > 0 and (known % 1 == 0).all() and known.abs().max() < 2**53
+            table[col] = values.astype("Int64") if is_whole else values
+        elif pd.api.types.is_numeric_dtype(values) or pd.api.types.is_datetime64_any_dtype(values):
+            table[col] = values
+        else:
+            dates = read_date_column(values, col)
+            strange = 0 if dates is None else int((dates.isna() & values.notna()).sum())
+            if dates is not None and not strange:
+                table[col] = dates
+                continue
+            if strange:
+                odd[col] = strange
+            table[col] = pd.Series([_plain_text(v) for v in df[col]], index=df.index, dtype=object)
+    return table, odd
+
+
+def _plain_text(value):
+    if isinstance(value, str):
+        return value if value.strip() else None
+    if pd.isna(value):
+        return None
+    return str(int(value)) if isinstance(value, float) and value.is_integer() else str(value).removesuffix(" 00:00:00")
+
+
 def insert_first(df, name, values):
     """Adds a review column such as "reason" in front, without clashing with a
     column of that name in the user's own data."""

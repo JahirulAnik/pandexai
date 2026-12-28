@@ -2,7 +2,7 @@ import json
 import os
 
 from clean import CommandLine, open_table, results_folder, run_command, write_workbook
-from discovery import EXCEL_EXTENSIONS, discover_data_files, split_sheet
+from discovery import BOOK_EXTENSIONS, discover_data_files, split_sheet
 from gatherer import display_names, gather_dataframes
 from loaders import sheets_with_data
 
@@ -13,7 +13,7 @@ def expand_sheets(paths, cwd):
     expanded = []
     for path in paths:
         file, sheet = split_sheet(path)
-        is_only_workbook = len(paths) == 1 and sheet is None and file.lower().endswith(EXCEL_EXTENSIONS)
+        is_only_workbook = len(paths) == 1 and sheet is None and file.lower().endswith(BOOK_EXTENSIONS)
         if sheet == "*" or is_only_workbook:
             expanded += [f"{file}::{name}" for name in sheets_with_data(os.path.join(cwd, file))]
         else:

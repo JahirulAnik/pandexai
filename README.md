@@ -4,14 +4,14 @@
 [![npm](https://img.shields.io/npm/v/pandexai)](https://www.npmjs.com/package/pandexai)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-**Clean, combine, analyze, check and compare data files, and turn them into dashboards your whole team can open, with numbers you can trust.**
+**Get data from files, the web and databases, put it in order, and turn it into dashboards your whole team can open, with numbers you can trust.**
 
 Every number is calculated by a real pandas script, never estimated by an AI. Use it in the
 way that suits you:
 
 | | For whom | How it starts |
 |---|---|---|
-| [**The app**](#the-app) | Everybody. Buttons instead of commands, works without any AI | `npx pandexai app`, afterwards a double-click |
+| [**The app**](#the-app) | Everybody. Press buttons, or write what you want in your own words. Works without any AI too | `npx pandexai app`, afterwards a double-click |
 | [**In Claude**](#in-claude) | People who use the Claude app. Add a file to the chat and say what you want | Add `pandexai-for-claude.zip` once |
 | [**In your AI coding CLI**](#install) | Developers, with Claude Code, Cursor and similar tools | `npx pandexai init`, then `/pandex clean sales.csv` |
 
@@ -30,12 +30,17 @@ the next time. It needs Python 3.10+ and Node 18+ on the computer. To get a newe
 `npx pandexai@latest app` in the same folder.
 
 - **Drop a file into the window** and see what is in it: the rows, what each column holds,
-  and how much is missing.
+  and how much is missing. Or [get the data](#getting-data) from the web, a folder or a database.
 - **Clean, combine, check, compare, analyze** with a click. The choices are written as plain
   questions, and so is the result: "8 duplicate rows removed, 32 blanks filled". Every report
   is kept, and the new Excel files are one click away.
-- **Make a dashboard**, change every chart in it without code, and give it your company's
-  name, color and logo.
+- **[Prepare](#preparing-a-table)** a table step by step, like Power Query in Power BI.
+- **Calculate** what you want to know: a total, the ten best customers, sales per month. Or
+  ask in [SQL](#asking-in-sql), like in Snowflake.
+- **Make a [dashboard](#dashboard-file)** with several pages, compare this year with the last
+  one, change every chart without code, and give it your company's name, color and logo.
+- **Or just say it.** Open the [chat](#the-chat) and write "clean this and show our best
+  customers".
 - **Share it with your team.** Turn on sharing, choose a password, and send your colleagues
   one address. They can filter and click through the dashboards from their own computers, but
   not change them, and they never see your files.
@@ -43,11 +48,77 @@ the next time. It needs Python 3.10+ and Node 18+ on the computer. To get a newe
   dashboards follow, on your colleagues' screens too. What you corrected by hand in a clean
   file is never overwritten.
 
-**What stays where:** the app runs on your computer and sends nothing anywhere. Only the
-browser you started it in can use it. Colleagues reach a second, separate page that knows
-nothing but the shared dashboards, and those hold only the columns their charts need. It is
-made for the network of your office or a VPN, not for the open internet: the connection isn't
-encrypted. The computer has to be on, with the app open, when somebody wants to look.
+**What stays where:** the app runs on your computer and sends nothing anywhere, unless you
+connect its chat to Claude. When you add data from the web or a database, it asks only that
+place. Only the browser you started it in can use it. Colleagues reach a
+second, separate page that knows nothing but the shared dashboards, and those hold only the
+columns their charts need. It is made for the network of your office or a VPN, not for the open
+internet: the connection isn't encrypted. The computer has to be on, with the app open, when
+somebody wants to look.
+
+### Getting data
+
+Press **+** next to "Files". Whatever you add becomes a file in your folder, and everything
+works with it as usual. Where it came from is only read, never changed.
+
+| From | What you can add |
+|---|---|
+| **This computer** | Excel (also `.xls` and `.xlsb`), CSV, OpenDocument, JSON, XML, Parquet, SQLite, Stata and SAS files. A whole folder, with all its files under each other. A table you copied from Excel, an email or a web page |
+| **The web** | The address of a file, or of a page with a table on it. Links from Google Sheets, OneDrive, SharePoint, Dropbox and GitHub |
+| **A database** | Tables, views and queries from Snowflake, SQL Server, PostgreSQL, MySQL and MariaDB, and others through ODBC |
+
+Press "Fetch now" for the newest numbers, or let the app fetch them every 15 minutes, every
+hour or every day while it is open. Dashboards follow by themselves. The password of a database
+is kept outside your folder, locked with your Windows account, or on other systems in a file only
+you can read.
+
+### Preparing a table
+
+![A list of orders with five steps next to it, and the menu of the column "city"](docs/prepare.png)
+
+Click on a column to rename, split, fill, sort or filter it, or add a step from the list: look
+something up in another file (like VLOOKUP), group, turn columns into rows and back, or calculate
+a new column with a formula such as `if([amount] > 100, "big", "small")` or
+`[amount] / total([amount] per [region])`. You see the table after every step, and can change a
+step later. When the file changes, the steps are done again by themselves.
+
+### Asking in SQL
+
+![A question in SQL, its answer, and how the values of one column are spread](docs/sql.png)
+
+Every file is a table, and so is every clean or prepared version. Names are completed while you
+write, Ctrl Enter runs the question, and a click on a column shows how its values are spread. Save
+an answer as a file, and it follows its files like everything else. Worksheets are kept, and so are
+your last 100 questions. The same worksheets ask a connected database. Only questions are possible, so
+nothing can be changed or deleted by mistake.
+
+### The chat
+
+Open **Ask** and write what you want, in any language: "clean this file and show our best
+customers", "how did sales develop per month?", "make a dashboard for the team". The AI
+presses the same buttons as you do. Every step appears in the chat, and its result next to it.
+
+![A dashboard, and next to it a chat in which it was asked for](docs/chat.png)
+
+*An example with the made-up orders that come with the app. The answers were written for this picture.*
+
+You choose who answers, and can change it at any time:
+
+| | Claude | A free model on your computer |
+|---|---|---|
+| **Good at** | Finding out what you mean, also in long or unclear sentences | Simple wishes |
+| **Costs** | You pay Anthropic with your own key: roughly 10 cents a question with the best model, less than a cent with the smallest. The chat shows what it has cost so far | Nothing |
+| **What is sent** | Your questions, the names of files and columns, and the results with some example rows. Never a whole file | Nothing leaves the computer |
+| **Needs** | A key from [platform.claude.com](https://platform.claude.com/keys/api-keys) with some credit | [Ollama](https://ollama.com/download), and a model of about 3 GB that the app downloads for you. Without a strong graphics card, an answer takes a minute or longer |
+
+- **The AI doesn't calculate.** It asks PandexAI to do it. If it writes a number that is in none
+  of the results, the app marks it, so you know which ones to rely on.
+- **It can't break anything.** It cleans, combines, prepares, checks and calculates into new
+  files, and makes dashboards. It can't change or delete your files, share them, or go to
+  addresses on the internet. It can only fetch a file again that you have added from there. What
+  you corrected by hand is left alone.
+- **Your key stays with you.** It is kept outside the folder with your files, locked with your
+  Windows account, or on other systems in a file only you can read.
 
 ## In Claude
 
@@ -70,10 +141,14 @@ deterministically, and prints one JSON report. The AI never recomputes or estima
 It only reads the report and explains it to you in plain English.
 
 ```
+/pandex fetch https://example.com/a.csv    # get a file, a web table, a folder, or a database table
 /pandex clean sales.csv                    # fix it: duplicates, missing values, formatting
 /pandex gather orders.csv customers.csv    # combine files, or all sheets of a workbook
+/pandex prepare orders.csv                 # change it step by step, like Power Query
 /pandex profile sales.csv                  # per-column stats and data-quality signals
 /pandex analyze orders.csv                 # correlations, trends, group comparisons, outliers
+/pandex calculate orders.csv               # one exact number, a ranking, or a list
+/pandex sql "select ..."                   # a question in SQL, with every file as a table
 /pandex validate orders.csv                # check it against your rules
 /pandex compare january.csv february.csv   # what changed between two files, or two periods
 /pandex anomalies orders.csv customers.csv # what doesn't fit, inside and between files
@@ -81,12 +156,13 @@ It only reads the report and explains it to you in plain English.
 /pandex app                                # all of this as an app, with buttons
 ```
 
-![A dashboard with key figures, a revenue line, bars per product and customer, and a heatmap of margins](docs/dashboard.png)
+![A dashboard with three pages: key figures, a revenue line, shares of the channels, and bars per product and customer](docs/dashboard.png)
 
-- **Input:** any `.csv`, `.xlsx` or `.json` file. Originals are never modified. CSV files
-  from European Excel (semicolons, decimal commas, `31.12.2024`) work too.
-- **Results** go to a new folder next to the input file. **`profile`/`analyze`** are
-  read-only — nothing is written to disk.
+- **Input:** Excel, CSV, TSV, OpenDocument, JSON, XML, Parquet, SQLite, Stata and SAS files.
+  Originals are never modified. CSV files from European Excel (semicolons, decimal commas,
+  `31.12.2024`) work too.
+- **Results** go to a new folder next to the input file. **`profile`/`analyze`/`calculate`**
+  only read, and write nothing unless you ask `calculate` for a file.
 - **No filename?** Every command automatically picks up whatever `gather` last produced
   in the project, so a `gather` → `clean` → `analyze` chain needs a filename only once.
 - **One sheet of a workbook** is written as `sales.xlsx::February`.
@@ -128,12 +204,25 @@ npx pandexai init
 
 This adds the `/pandex` commands. (For the app, see [above](#the-app).) It creates an
 isolated Python environment at `.pandex/venv`, installs pandas and
-openpyxl into it, and copies `SKILL.md`, `commands/`, `scripts/` and `.claude/` into
+openpyxl into it (what only some people need, such as DuckDB for SQL or the driver of a
+database, is installed when it is used for the first time), and copies `SKILL.md`, `commands/`, `scripts/` and `.claude/` into
 your project so the AI can find them. Requirements: Python 3.10+ and Node 18+.
 
 **Upgrading:** run `npx pandexai@latest init` in the same project. If it replaces a file
 that is different from the new one, the old one is kept in `.pandex/backup`. What changed
 in each version is in the [changelog](CHANGELOG.md).
+
+## `fetch <address or folder>`
+
+Gets data from somewhere else and keeps it as a file in the project:
+
+```
+/pandex fetch the largest cities from https://en.wikipedia.org/wiki/List_of_largest_cities
+/pandex fetch all sales files from C:/Reports/Exports as one table
+```
+
+It reads files on the web, tables on web pages, whole folders, and databases that you have
+connected once in the app. Passwords never go on the command line.
 
 ## `clean [file]`
 
@@ -216,6 +305,27 @@ Three things it refuses to do, because the result would look fine and be wrong:
 The report says what was rejected and why. If you know better, say so: "join them on id"
 becomes `--on id`, and "on date and store" becomes `--on date,store`.
 
+## `prepare [file]`
+
+Changes the columns and rows of a table step by step, and writes a new Excel file. Say it in
+your own words, and the AI turns it into steps that you can read:
+
+```
+/pandex prepare orders.csv split the name, add the city from customers.csv, only this year
+```
+
+| Step | Example |
+|---|---|
+| Columns | `rename amt to amount`, `split name at " " into first, last`, `join first, last with " " as name` |
+| Rows | `keep rows where region = North`, `remove duplicates by email`, `sort by amount descending` |
+| Values | `replace "Nort" with "North" in region`, `fill blanks in region with the value above`, `change price to number` |
+| New columns | `add total = [price] * [quantity]`, `add year = year([order date])`, `add columns city from "customers.csv" by customer_id` |
+| The whole table | `group by region: total amount as revenue`, `unpivot jan, feb into month, amount`, `pivot month with total amount by region` |
+
+Formulas work like in Excel and Power BI, with almost 60 functions. `per` calculates for each
+group: `rank([amount] per [region])`. A blank stays a blank instead of becoming 0 or "small".
+The steps are saved next to the result, so the same can be done with next month's file.
+
 ## `profile [file]`
 
 A quick, read-only look at one file before deciding what to do with it. Reports, per
@@ -235,6 +345,40 @@ Everything `profile` reports, plus the next questions a data analyst would ask:
 | **Outliers** | Classic IQR fences (1.5x interquartile range beyond Q1/Q3) per numeric column, with counts, percentages, and example values |
 
 Entirely read-only.
+
+## `calculate [file]`
+
+One exact answer to one question, in your own words:
+
+```
+/pandex calculate sales.csv who were our ten best customers this year?
+```
+
+| You ask | What runs |
+|---|---|
+| What did we sell in March? | `--what "total amount" --only "month = 2025-03"` |
+| Who are our ten best customers? | `--what "total amount" --by customer --top 10` |
+| How did the margin in the north develop? | `--what "total profit / total amount" --by month --only "region = North"` |
+| Which orders above 1,000 are still open? | `--rows --only "amount > 1000" --only "status = open"` |
+
+What to calculate is written as in a [dashboard](#dashboard-file), and conditions as in
+[rules](#validate-file). Say that you want a file, and the complete result is saved as a
+workbook.
+
+It would rather refuse than mislead. A name the file doesn't have is an error with the
+similar ones, not a total of 0. Rows without a value are counted and mentioned. A month that
+isn't over yet is named, and orders without a customer never win a ranking.
+
+## `sql "<query>"`
+
+```
+/pandex sql which cities bring in the most?
+```
+
+Every data file in the project is a table, every sheet of a workbook, and every clean, combined or
+prepared version. DuckDB answers: joins, window functions, `qualify`, `pivot`, `group by all`, and
+names people know from Snowflake such as `iff`, `nvl` and `dateadd`. It works with copies and can't
+reach other files or the internet. `--save "<name>"` keeps the whole answer as a file.
 
 ## `validate [file]`
 
@@ -294,6 +438,8 @@ above is made from the made-up orders in [`examples/`](examples).
 
 - **Everything is connected.** Filter by date or category, or click any bar, legend entry
   or table row, and every other number follows. Click a month to zoom in to its weeks.
+- **Pages, like in Power BI**, comparisons with last year, running totals, growth and goals.
+  Save the numbers of any chart for Excel.
 - **Say what you want to see:** `/pandex dashboard sales.csv with revenue per month, margin by
   product and our best customers, in our green`. Say nothing, and it picks visuals that suit
   the data.
@@ -307,12 +453,15 @@ above is made from the made-up orders in [`examples/`](examples).
 | You write | You get |
 |---|---|
 | `total amount`, `number of rows`, `number of different customer_id` | A key figure, with its change since the last complete month |
-| `total amount by month`, `... by month and region`, `... as columns` | Lines or columns. A month that isn't over yet is drawn paler |
-| `total amount by region`, `... by customer top 10` | Bars, biggest first |
-| `total amount by region and product`, `average price by region and product` | Stacked bars, or a heatmap where adding up makes no sense |
-| `total amount by channel as share` | Shares of the whole |
-| `total profit / total amount by region in %` | A rate, calculated from the totals |
+| `total amount by month`, `... by month and region`, `... as columns`, `... as area` | Lines, columns or areas. A month that isn't over yet is drawn paler |
+| `total amount by region`, `... by customer top 10`, `... as columns` | Bars, biggest first, or columns |
+| `total amount by region and product`, `... as matrix`, `average price by region and product` | Stacked bars, a table with totals on both sides, or a heatmap where adding up makes no sense |
+| `total amount by channel as share`, `as donut`, `as treemap`, `as funnel`, `as waterfall` | Parts of the whole |
+| `total profit / total amount by region in %`, `(total sales - total cost) / total sales` | A rate or any other formula, calculated from the totals |
+| `... vs last year`, `... running within the year`, `... as growth`, `... smoothed over 3`, `... goal 5000` | Compared with the year before, added up, in percent, as a moving average, or with a goal |
 | `table of total amount, number of rows by region` | A table to sort |
+| `scatter of total sales, total profit by customer`, `spread of amount` | One dot for each customer, or how often which amounts occur |
+| `page: Details`, `text: Returns are not included.` | A new page, or a note |
 
 The page calculates every click itself. Tests compare it with pandas on real data, for
 hundreds of combinations of filters and visuals, and every number has to be the same.
@@ -347,8 +496,11 @@ conflicts, because a customer who orders twice looked like a duplicate.
 
 **Works today**
 
-- All eight commands, as described above, on CSV, Excel and JSON, and the app with a button
-  for each of them.
+- All twelve commands, as described above, and the app with a button or a page for each of them.
+- Getting data from PostgreSQL has been tried with a real server. For Snowflake, SQL Server, MySQL
+  and ODBC the tests use stand-ins, so please report it if one of them makes trouble.
+- The chat in the app. It is new, and its tests use a stand-in for the AI, so have a look at the
+  steps a real one takes. A small free model will misunderstand you more often than Claude.
 - Sharing dashboards with a team in the same network, with a password.
 - Cleaning 100,000 rows takes about 15 seconds, including writing the Excel files.
 - Non-UTF-8 files are read as Windows text, and the report says so.
@@ -358,8 +510,10 @@ conflicts, because a customer who orders twice looked like a duplicate.
 **Known limitations**
 
 - A table has to start in the first row of its file or sheet, with the column names. If
-  there is a title above it, the report says so.
-- Old `.xls` files have to be saved as `.xlsx` first.
+  there is a title above it, the report says so, and `prepare` can use a lower row as the names.
+- Pages and links that need a sign-in can't be fetched. Tables inside a PDF can't either.
+- Data is fetched by itself only while the app is open. One table or query of a database brings at
+  most 1,000,000 rows, and the app says so if there were more.
 - If every date in a column works both ways round (`05/06/2024`), month first is assumed
   and the report says so. `--day-first` on `clean` turns it around.
 - Malformed CSV lines are dropped, not repaired. The line numbers are in the report so
@@ -373,9 +527,8 @@ conflicts, because a customer who orders twice looked like a duplicate.
   only offers the columns that are shown.
 - Sharing works inside a network. Colleagues outside of it need a VPN.
 
-**Ideas for later**: a chat inside the app (with Claude, or a free model on your own computer),
-an installer without Node and Python, several pages in one dashboard, maps, exporting results
-to Notion.
+**Ideas for later**: an installer without Node and Python, maps, a message when a number leaves its
+usual range, dashboards that show every colleague only their own rows, exporting results to Notion.
 
 ## Contributing
 
@@ -387,7 +540,7 @@ short version:
 git clone https://github.com/jahirulanik/pandexai && cd pandexai
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-pytest            # 374 tests, about two minutes
+pytest            # 950 tests. With pytest-xdist, "pytest -n 4" is much faster
 ruff check scripts tests tools
 ```
 

@@ -94,12 +94,6 @@ def test_a_title_above_the_table_is_noticed(tmp_path):
     assert "2 of the 3 columns have no name" in load_dataframe(str(tmp_path / "report.xlsx"))[2]["header_note"]
 
 
-def test_old_xls_files_get_a_way_forward(tmp_path):
-    (tmp_path / "old.xls").write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 2000)
-    with pytest.raises(ValueError, match="Save As"):
-        load_dataframe(str(tmp_path / "old.xls"))
-
-
 def test_nested_json_values_become_text(tmp_path):
     records = [{"id": 1, "tags": ["x", "y"], "address": {"city": "Köln"}}, {"id": 2, "tags": [], "address": None}]
     df, _, _ = load_text(tmp_path, json.dumps(records), "nested.json")

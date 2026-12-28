@@ -10,7 +10,9 @@ import sys
 import threading
 import time
 
-from discovery import DATA_EXTENSIONS, discover_data_files, is_data_file, split_sheet
+from app_helper import Helper
+from discovery import BOOK_EXTENSIONS, DATA_EXTENSIONS, discover_data_files, discover_results, is_data_file, split_sheet
+from storage import read_json, write_file, write_json
 
 # One folder with data files, as the app shows it: the files, what was made from them, the reports
 # and the dashboards. The work itself is done by the same scripts the command line runs, each in a
@@ -19,11 +21,11 @@ from discovery import DATA_EXTENSIONS, discover_data_files, is_data_file, split_
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 # How many files a command takes at least and at most.
 COMMANDS = {
-    "clean": (1, 1), "gather": (1, 50), "profile": (1, 1), "analyze": (1, 1), "validate": (1, 1), "compare": (1, 2),
-    "anomalies": (1, 50),
+    "clean": (1, 1), "gather": (1, 50), "profile": (1, 1), "analyze": (1, 1), "calculate": (1, 1), "validate": (1, 1),
+    "compare": (1, 2), "anomalies": (1, 50),
 }
-# Results that are data again, and can be used as the next input.
-REUSABLE = {"cleaned": "cleaned.xlsx", "gathered": "gathered.xlsx"}
+# These are made on pages of their own: from the files a query mentions, and from one file with steps.
+MADE_ELSEWHERE = {"sql": (0, 50), "prepare": (1, 50)}
 RULES_FILE = "pandex-rules.txt"
 MAX_UPLOAD = 1_000_000_000
 MAX_REPORTS = 100
@@ -32,36 +34,38 @@ LOGO = re.compile(r"data:image/(png|jpeg|gif|webp|svg\+xml);base64,([A-Za-z0-9+/
 MAX_LOGO = 700_000
 # Spruce, as in the app itself. A company that has chosen its own color gets that one.
 USUAL_COLOR = "#0c7a74"
+KEEP = object()
 
 
 class Problem(ValueError):
     """Something the person can understand and act on. The message is shown as it is."""
 
 
-def _read_json(path, default):
-    try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return default
-
-
-def _write(path, content):
-    """Written next to the old version first, so that a crash can't leave half a file."""
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    data = content if isinstance(content, bytes) else content.encode("utf-8")
-    temporary = f"{path}.{secrets.token_hex(4)}"
-    with open(temporary, "wb") as f:
-        f.write(data)
-    os.replace(temporary, path)
-
-
-def _write_json(path, value):
-    _write(path, json.dumps(value, ensure_ascii=False, indent=1))
-
-
-def _one_line(text, limit=200):
+def one_line(text, limit=200):
     return re.sub(r"\s+", " ", str(text)).strip()[:limit]
+
+
+def _with_extras(work):
+    """Does something in this process that may need a package which isn't there yet."""
+    from clean import missing_package
+
+    try:
+        return work()
+    except ValueError as e:
+        needed = missing_package(e).get("needs")
+        if not needed:
+            raise
+    _install(needed)
+    return work()
+
+
+def _install(module):
+    from extras import install
+
+    try:
+        install(module)
+    except ValueError as e:
+        raise Problem(str(e)) from e
 
 
 def safe_name(name):
@@ -69,8 +73,11 @@ def safe_name(name):
     name = os.path.basename(str(name).replace("\\", "/"))
     name = re.sub(r'[\x00-\x1f<>:"/|?*]', "_", name).strip(" .")
     stem, extension = os.path.splitext(name)
+    if extension.lower() == ".txt":
+        # Exports with this ending are lists too, but a folder is full of other texts.
+        extension, name = ".csv", f"{stem}.csv"
     if extension.lower() not in DATA_EXTENSIONS:
-        raise Problem(f"PandexAI reads CSV, Excel (.xlsx) and JSON files. '{name or 'This file'}' is something else.")
+        raise Problem(f"PandexAI reads Excel, CSV, JSON and other tables. '{name or 'This file'}' is something else.")
     if re.fullmatch(r"(?i)con|prn|aux|nul|com\d|lpt\d", stem) or not is_data_file(name):
         raise Problem(f"'{name}' is a name that is used for something else. Rename the file and add it again.")
     return stem[:120] + extension
@@ -82,26 +89,34 @@ def command_line(command, options):
     line = []
     if command == "clean":
         for rule in options.get("fill", []):
-            how, column = _one_line(rule["how"]), rule.get("column")
+            how, column = one_line(rule["how"]), rule.get("column")
             line.append(f"--fill={column}={how}" if column else f"--fill={how}")
         if options.get("day_first"):
             line.append("--day-first")
     elif command == "gather":
-        line += [f"--on={_one_line(link)}" for link in options.get("on", []) if str(link).strip()]
+        line += [f"--on={one_line(link)}" for link in options.get("on", []) if str(link).strip()]
+    elif command == "calculate":
+        for option in ("what", "by", "only"):
+            line += [f"--{option}={one_line(text, 500)}" for text in options.get(option) or [] if str(text).strip()]
+        line += [f"--{option}={int(options[option])}" for option in ("top", "bottom") if options.get(option)]
+        line += ["--rows"] if options.get("rows") else []
+        line += [f"--{option}={one_line(options[option])}" for option in ("sort", "save") if options.get(option)]
+    elif command == "sql":
+        line += [f"--save={one_line(options['name'])}", "--replace"]
     elif command == "validate":
-        line += [f"--rule={_one_line(rule, 500)}" for rule in options.get("rules", []) if str(rule).strip()]
+        line += [f"--rule={one_line(rule, 500)}" for rule in options.get("rules", []) if str(rule).strip()]
     elif command == "compare":
         if options.get("key"):
-            line.append(f"--key={_one_line(options['key'])}")
+            line.append(f"--key={one_line(options['key'])}")
         if options.get("date"):
-            line.append(f"--date={_one_line(options['date'])}")
+            line.append(f"--date={one_line(options['date'])}")
         if options.get("between"):
-            periods = [_one_line(period) for period in options["between"]]
+            periods = [one_line(period) for period in options["between"]]
             if len(periods) != 2 or not all(re.fullmatch(r"\d{4}[\dQ-]*", period) for period in periods):
                 raise Problem("Write the two periods like 2024 and 2025, or 2024-03 and 2024-04.")
             line += ["--between", *periods]
     if command in ("compare", "anomalies") and options.get("period"):
-        line.append(f"--period={_one_line(options['period'])}")
+        line.append(f"--period={one_line(options['period'])}")
     return line
 
 
@@ -111,6 +126,7 @@ class Workspace:
         self.store = os.path.join(self.folder, ".pandex", "app")
         self.lock = threading.RLock()  # one run at a time: two could write the same results folder
         self.running = {}
+        self.helpers = {}
         self.stopped = set()
         self.previews = {}
         self.undoable = {}
@@ -118,28 +134,13 @@ class Workspace:
     # ---------------------------------------------------------------- files
 
     def files(self):
-        """The data files in the folder, and the cleaned and combined versions made from them. A
-        file is known by its path inside the folder, written with "/" on every system."""
-        found = [self._describe(name, []) for name in discover_data_files(self.folder)]
-        self._find_results("", [], found)
-        return found
+        """The data files in the folder, and the cleaned, combined and prepared versions made from them.
+        A file is known by its path inside the folder, written with "/" on every system."""
+        found = [(name, name, []) for name in discover_data_files(self.folder, DATA_EXTENSIONS)]
+        return [self._describe(*entry) for entry in found + discover_results(self.folder)]
 
-    def _find_results(self, parent, steps, found):
-        with os.scandir(os.path.join(self.folder, parent)) as entries:
-            folders = sorted(e.name for e in entries if e.is_dir() and e.name.endswith("_results"))
-        for name in folders:
-            for step, result in REUSABLE.items():
-                path = "/".join(filter(None, [parent, name, result]))
-                if name.endswith(f"_{step}_results") and os.path.isfile(os.path.join(self.folder, path)):
-                    made = [*steps, step]
-                    found.append(self._describe(path, made))
-                    if len(made) < 4:
-                        self._find_results(f"{parent}/{name}" if parent else name, made, found)
-
-    def _describe(self, file_id, steps):
+    def _describe(self, file_id, name, steps):
         stat = os.stat(os.path.join(self.folder, file_id))
-        first = file_id.split("/")[0]
-        name = re.sub(r"_(cleaned|gathered)_results$", "", first) if steps else file_id
         return {"id": file_id, "name": name, "steps": steps, "size": stat.st_size, "changed": stat.st_mtime}
 
     def path(self, file_id):
@@ -189,7 +190,7 @@ class Workspace:
                     if if_exists == "ask":
                         return {"id": name, "exists": True}
                     if if_exists == "replace":
-                        undo = self._put_aside(name)
+                        undo = self.put_aside(name)
                     else:
                         stem, extension = os.path.splitext(name)
                         number = 2
@@ -203,7 +204,7 @@ class Workspace:
             if os.path.exists(incoming):
                 os.remove(incoming)
 
-    def _put_aside(self, file_id):
+    def put_aside(self, file_id):
         backup = os.path.join(self.folder, ".pandex", "backup", time.strftime("%Y-%m-%d-%H%M%S-") + secrets.token_hex(2), file_id)
         os.makedirs(os.path.dirname(backup), exist_ok=True)
         try:
@@ -217,7 +218,7 @@ class Workspace:
     def remove(self, file_id):
         with self.lock:
             self.path(file_id)
-            return {"undo": self._put_aside(file_id)}
+            return {"undo": self.put_aside(file_id)}
 
     def undo(self, token):
         with self.lock:
@@ -248,9 +249,9 @@ class Workspace:
             from loaders import sheets_with_data, source_row_numbers
 
             full = os.path.join(self.folder, path)
-            sheets = sheets_with_data(os.path.join(self.folder, file)) if file.lower().endswith((".xlsx", ".xls")) else []
             try:
-                df, _duplicate_names, notes = open_table(full)
+                sheets, (df, _duplicate_names, notes) = _with_extras(lambda: (
+                    sheets_with_data(os.path.join(self.folder, file)) if file.lower().endswith(BOOK_EXTENSIONS) else [], open_table(full)))
             except ValueError as e:
                 raise Problem(str(e).replace(self.folder + os.sep, "")) from e
             typed, columns = typed_view(df.head(5000)), []
@@ -280,14 +281,26 @@ class Workspace:
 
     # ---------------------------------------------------------------- running a command
 
+    def execute(self, script, line, paths, run_id):
+        """Runs one script and returns its report. A refused run becomes a Problem. If a package is
+        missing that only some people need, it is installed, and the script gets a second chance."""
+        report = self._execute(script, line, paths, run_id)
+        if "needs" in report:
+            _install(report["needs"])
+            report = self._execute(script, line, paths, run_id)
+        if "error" in report:
+            raise Problem(report["error"])
+        return report
+
     def _execute(self, script, line, paths, run_id):
-        """Runs one script and returns its report. A refused run becomes a Problem."""
         settings = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
         process = subprocess.Popen(
             [sys.executable, "-X", "utf8", os.path.join(SCRIPTS, f"{script}.py"), *line, "--", *paths], cwd=self.folder,
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **settings,
         )
         self.running[run_id] = process
+        if run_id in self.stopped:
+            process.kill()
         try:
             output, _nothing = process.communicate()
         finally:
@@ -296,63 +309,119 @@ class Workspace:
             self.stopped.discard(run_id)
             raise Problem("Stopped. Nothing was changed in your file.")
         try:
-            report = json.loads(output)
+            return json.loads(output)
         except ValueError as e:
             raise Problem("PandexAI had to give up on this file. It may be too big for the memory of this computer.") from e
-        if "error" in report:
-            raise Problem(report["error"])
-        return report
+
+    def ask(self, name, job, run_id=None):
+        """Lets a helper do a job. It stays there for the next one, with everything it has opened."""
+        run_id = run_id or secrets.token_hex(4)
+        answer = self._ask(name, job, run_id)
+        if "needs" in answer:
+            _install(answer["needs"])
+            answer = self._ask(name, job, run_id)
+        if "error" in answer:
+            raise Problem(answer["error"])
+        return answer
+
+    def _ask(self, name, job, run_id):
+        def started(process):
+            self.running[run_id] = process
+            if run_id in self.stopped:
+                process.kill()
+
+        try:
+            answer = self.helpers.setdefault(name, Helper(self.folder)).ask(job, started)
+        finally:
+            self.running.pop(run_id, None)
+        if run_id in self.stopped:
+            self.stopped.discard(run_id)
+            raise Problem("Stopped.")
+        if answer is None:
+            raise Problem("PandexAI had to give up on this. It may be too big for the memory of this computer.")
+        return answer
+
+    def rest(self, everything=False):
+        """Closes the helpers that nobody has needed for a while."""
+        for helper in list(self.helpers.values()):
+            if everything:
+                helper.close()
+            else:
+                helper.rest()
 
     def stop(self, run_id):
+        """Also works for a run that still waits for another one to finish."""
+        if run_id:
+            self.stopped.add(run_id)
         process = self.running.get(run_id)
         if process:
-            self.stopped.add(run_id)
             process.kill()
         return {"stopped": bool(process)}
 
-    def run(self, command, files, options=None, run_id=None):
-        """Runs a command, and remembers its report and how its result was made."""
-        options = options or {}
-        fewest, most = COMMANDS.get(command, (1, 0))
+    def run(self, command, files, options=None, run_id=None, aside=False):
+        """Runs a command, and remembers its report and how its result was made. aside is for the
+        small steps of the chat, which would only be in the way in the list of reports."""
+        options, aside = options or {}, aside or command in MADE_ELSEWHERE
+        fewest, most = {**COMMANDS, **MADE_ELSEWHERE}.get(command, (1, 0))
         if not fewest <= len(files) <= most:
-            raise Problem("This doesn't work with these files.")
+            raise Problem(f"This works with {fewest} to {most} files, not with {len(files)}." if most else "PandexAI doesn't know this command.")
         line = command_line(command, options)
         with self.lock:
             paths, started = [self.path(f) for f in files], time.time()
             marks = {f: self.mark(f) for f in files}
-            report = _with_slashes(self._execute(command, line, paths, run_id or secrets.token_hex(4)))
+            run_id, steps = run_id or secrets.token_hex(4), None
+            if command == "sql":
+                paths = [options["query"]]
+            elif command == "prepare":
+                # The other files are named in the steps. There can be more steps than fit on a command line.
+                paths, steps = paths[:1], os.path.join(self.store, "incoming", f"{run_id}.txt")
+                write_file(steps, "\n".join(options["steps"]))
+                line = [f"--steps={steps}"]
+            try:
+                report = _with_slashes(self.execute(command, line, paths, run_id))
+            finally:
+                if steps:
+                    os.remove(steps)
             if command == "compare":
                 from visuals import usual_measure
                 # Ages and prices are averaged, amounts are added up. The report has both.
                 report["usually"] = {n["column"]: usual_measure(n["column"]) for n in report.get("numbers", [])}
             entry = {
                 "id": f"{int(started * 1000):011x}{secrets.token_hex(2)}", "command": command, "files": files, "options": options,
-                "made": started, "seconds": round(time.time() - started, 1), "report": report,
+                "made": started, "seconds": round(time.time() - started, 1), "report": report, **({"aside": True} if aside else {}),
             }
-            _write_json(os.path.join(self.store, "reports", f"{entry['id']}.json"), entry)
-            for old in self._report_names()[MAX_REPORTS:]:
-                os.remove(os.path.join(self.store, "reports", old))
-            made = report.get("cleaned_file") or report.get("gathered_file")
+            place = "steps" if aside else "reports"
+            write_json(os.path.join(self.store, place, f"{entry['id']}.json"), entry)
+            for old in self._report_names(place)[MAX_REPORTS:]:
+                os.remove(os.path.join(self.store, place, old))
+            made = report.get("cleaned_file") or report.get("gathered_file") or report.get("prepared_file") or command == "sql" and report.get("saved_file")
             if made:
                 recipes = self._recipes()
                 recipes[made] = {"command": command, "files": files, "options": options, "marks": marks, "made": self.mark(made)}
-                _write_json(os.path.join(self.store, "recipes.json"), recipes)
+                write_json(os.path.join(self.store, "recipes.json"), recipes)
             return entry
 
-    def _report_names(self):
-        folder = os.path.join(self.store, "reports")
+    def _report_names(self, place="reports"):
+        folder = os.path.join(self.store, place)
         return sorted((n for n in os.listdir(folder) if n.endswith(".json")), reverse=True) if os.path.isdir(folder) else []
 
+    def report(self, report_id):
+        """One report again, or None if it is too old to be there still."""
+        if not re.fullmatch(r"[0-9a-f]{15}", str(report_id)):
+            return None
+        found = (read_json(os.path.join(self.store, place, f"{report_id}.json"), None) for place in ("reports", "steps"))
+        return next(filter(None, found), None)
+
     def reports(self):
-        entries = [_read_json(os.path.join(self.store, "reports", name), None) for name in self._report_names()]
+        entries = [read_json(os.path.join(self.store, "reports", name), None) for name in self._report_names()]
         return [entry for entry in entries if entry]
 
     def save_rules(self, rules):
         """The rules file the command line uses too. An empty list goes back to the automatic checks."""
         path = os.path.join(self.folder, RULES_FILE)
-        rules = [_one_line(rule, 500) for rule in rules if str(rule).strip()]
+        rules = [one_line(rule, 500) for rule in rules if str(rule).strip()]
         if rules:
-            _write(path, "\n".join(["# Rules for PandexAI, one per line.", *rules, ""]))
+            write_file(path, "\n".join(["# Rules for PandexAI, one per line.", *rules, ""]))
         elif os.path.exists(path):
             os.remove(path)
         return {"rules": rules}
@@ -367,7 +436,7 @@ class Workspace:
     # ---------------------------------------------------------------- keeping results up to date
 
     def _recipes(self):
-        return _read_json(os.path.join(self.store, "recipes.json"), {})
+        return read_json(os.path.join(self.store, "recipes.json"), {})
 
     def _outdated(self, file_id):
         """The recipe of a cleaned or combined file, if the files it was made from have changed
@@ -380,6 +449,40 @@ class Workspace:
             return None
         changed = any(self._outdated(f) or self.mark(f) != recipe["marks"][f] for f in recipe["files"])
         return recipe if changed else None
+
+    def recipe(self, file_id):
+        """How a file was made, if PandexAI has made it: {"command", "files", "options", "made", ...}."""
+        return self._recipes().get(split_sheet(file_id)[0], {})
+
+    def recipe_report(self, file_id):
+        """What the command said when it made a file."""
+        for name in self._report_names("steps") + self._report_names():
+            entry = self.report(name.removesuffix(".json"))
+            if entry and file_id in (entry["report"].get("prepared_file"), entry["report"].get("saved_file")):
+                return entry["report"]
+        return {}
+
+    def _made_with(self, command):
+        return {f: r for f, r in self._recipes().items() if r["command"] == command and os.path.exists(os.path.join(self.folder, f))}
+
+    def answers(self):
+        """The files that are answers to a question in SQL, with their recipes."""
+        return self._made_with("sql")
+
+    def prepared(self):
+        """The files that were prepared step by step, with their recipes."""
+        return self._made_with("prepare")
+
+    def is_made_from(self, file_id, other):
+        """Whether a file, or one that it was made from, was made from the other one."""
+        sources = [split_sheet(f)[0] for f in self.recipe(file_id).get("files", [])]
+        return other in sources or any(self.is_made_from(f, other) for f in sources)
+
+    def changed_by_hand(self, command, file_id):
+        """Whether doing this again would overwrite a result that somebody has corrected since."""
+        return any(
+            recipe["command"] == command and recipe["files"][:1] == [file_id] and os.path.isfile(os.path.join(self.folder, made))
+            and self.mark(made) != recipe["made"] for made, recipe in self._recipes().items())
 
     def refresh(self, file_id):
         """Makes a cleaned or combined file again if it is outdated, and before that the ones it was
@@ -401,12 +504,12 @@ class Workspace:
         return folder
 
     def dashboard(self, dashboard_id):
-        return _read_json(os.path.join(self._dashboard_folder(dashboard_id), "info.json"), {})
+        return read_json(os.path.join(self._dashboard_folder(dashboard_id), "info.json"), {})
 
     def dashboards(self):
         folder = os.path.join(self.store, "dashboards")
         names = os.listdir(folder) if os.path.isdir(folder) else []
-        found = [_read_json(os.path.join(folder, name, "info.json"), None) for name in names]
+        found = [read_json(os.path.join(folder, name, "info.json"), None) for name in names]
         return sorted((info for info in found if info), key=lambda info: info["title"].lower())
 
     def page(self, dashboard_id, shared=False):
@@ -416,23 +519,47 @@ class Workspace:
         with open(os.path.join(folder, "shared.html" if shared else "page.html"), "rb") as f:
             return f.read()
 
+    def layout(self, dashboard_id):
+        """What a dashboard shows, as it is written down: {"charts", "filters", "settings"}."""
+        from dashboard import read_layout
+
+        layout = read_layout(os.path.join(self._dashboard_folder(dashboard_id), "layout.txt"))
+        return {"charts": layout.pop("visuals"), "filters": layout.pop("filters"), "settings": layout}
+
+    def dashboard_facts(self, dashboard_id):
+        """The main numbers of its charts."""
+        facts = read_json(os.path.join(self._dashboard_folder(dashboard_id), "facts.json"), None)
+        if facts is None:  # made by an older version
+            with self.lock:
+                facts = self._build(dashboard_id)[1]
+        return facts
+
     def make_dashboard(self, file_id, title, run_id=None):
-        """A new dashboard with visuals that suit the data. They are written down as its layout, so
-        that it can be changed, and built again from newer numbers."""
+        return self.build_dashboard(file_id, title, run_id)[0]
+
+    def build_dashboard(self, file_id, title, run_id=None, charts=(), filters=()):
+        """A new dashboard with the given charts, or with ones that suit the data. They are written
+        down as its layout, so that it can be changed, and built again from newer numbers. Returns
+        its description and the report."""
         settings, dashboard_id = self.settings(), secrets.token_hex(6)
         folder = os.path.join(self.store, "dashboards", dashboard_id)
-        info = {"id": dashboard_id, "title": _one_line(title, 80) or "Dashboard", "file": file_id, "shared": False}
+        info = {"id": dashboard_id, "title": one_line(title, 80) or "Dashboard", "file": file_id, "shared": False}
         look = {"title": info["title"], "color": settings["color"] or USUAL_COLOR}
         with self.lock:
             os.makedirs(folder)
             try:
                 self._store_logo(folder, settings["logo"])
-                report = self._build_page(folder, info, [f"--{k}={v}" for k, v in look.items()], "page.html", run_id)
-                if report["filters"]:
-                    look["filter"] = ", ".join(report["filters"])
-                lines = [*(f"{k}: {v}" for k, v in look.items()), "", *(v["visual"] for v in report["visuals"]), ""]
-                _write(os.path.join(folder, "layout.txt"), "\n".join(lines))
-                return self._finish(folder, info, report)
+                line = [f"--{k}={v}" for k, v in look.items()]
+                if charts:
+                    write_file(os.path.join(folder, "layout.txt"), _layout_text(look, charts, filters))
+                    line = [f"--layout={os.path.join(folder, 'layout.txt')}"]
+                else:
+                    line += [f"--filter={one_line(name)}" for name in filters]
+                report = self._build_page(folder, info, line, "page.html", run_id)
+                _all_charts_or_none(report)
+                if not charts:
+                    write_file(os.path.join(folder, "layout.txt"), _layout_text(look, [v["visual"] for v in report["visuals"]], report["filters"]))
+                return self._finish(folder, info, report), report
             except BaseException:
                 shutil.rmtree(folder, ignore_errors=True)
                 raise
@@ -443,16 +570,16 @@ class Workspace:
                 os.remove(os.path.join(folder, name))
         if logo:
             extension, picture = read_picture(logo)
-            _write(os.path.join(folder, f"logo.{extension}"), picture)
+            write_file(os.path.join(folder, f"logo.{extension}"), picture)
 
     def _build_page(self, folder, info, line, name, run_id=None):
         logo = [f"--logo={os.path.join(folder, n)}" for n in os.listdir(folder) if n.startswith("logo.")]
         info["mark"] = self.mark(info["file"])
-        report = self._execute("dashboard", [*line, *logo], [self.path(info["file"])], run_id or secrets.token_hex(4))
+        report = self.execute("dashboard", [*line, *logo], [self.path(info["file"])], run_id or secrets.token_hex(4))
         if "warning" in report:
             raise Problem(report["warning"])
         with open(os.path.join(self.folder, report["dashboard_file"]), "rb") as f:
-            _write(os.path.join(folder, name), f.read())
+            write_file(os.path.join(folder, name), f.read())
         return report
 
     def _finish(self, folder, info, report):
@@ -460,20 +587,22 @@ class Workspace:
             title=report["title"], built=time.time(), rows=report["row_count"], columns=report["columns_in_the_page"],
             left_out=[entry["visual"] for entry in report.get("visuals_left_out", [])],
         )
-        _write_json(os.path.join(folder, "info.json"), info)
+        write_json(os.path.join(folder, "facts.json"), {k: report.get(k) for k in ("row_count", "visuals", "visuals_left_out", "filters")})
+        write_json(os.path.join(folder, "info.json"), info)
         return info
 
-    def _build(self, dashboard_id):
+    def _build(self, dashboard_id, run_id=None):
         """Builds the page from the layout and the newest numbers. If it is shared, the colleagues'
         version comes first, so that the description is about the complete one."""
         folder, info = self._dashboard_folder(dashboard_id), self.dashboard(dashboard_id)
         layout, shared = f"--layout={os.path.join(folder, 'layout.txt')}", os.path.join(folder, "shared.html")
         if info["shared"]:
-            seen = self._build_page(folder, info, [layout, "--locked"], "shared.html")["columns_in_the_page"]
+            seen = self._build_page(folder, info, [layout, "--locked"], "shared.html", run_id)["columns_in_the_page"]
             info["shared_columns"] = seen
         elif os.path.exists(shared):
             os.remove(shared)
-        return self._finish(folder, info, self._build_page(folder, info, [layout], "page.html"))
+        report = self._build_page(folder, info, [layout], "page.html", run_id)
+        return self._finish(folder, info, report), report
 
     def refresh_dashboard(self, dashboard_id, always=False):
         """Builds a dashboard again if its data has changed since. Returns its description, with
@@ -487,15 +616,24 @@ class Workspace:
                 self.refresh(info["file"])
                 info = self.dashboard(dashboard_id)
                 if always or self.mark(info["file"]) != info.get("mark"):
-                    info = self._build(dashboard_id)
+                    info, _report = self._build(dashboard_id)
         except (Problem, OSError) as e:
             missing = isinstance(e, FileNotFoundError)
             info["problem"] = f"'{split_sheet(info['file'])[0]}' isn't in the folder any more." if missing else str(e)
         return info
 
+    def change_dashboard(self, dashboard_id, charts, title=None, filters=None, run_id=None):
+        """Gives a dashboard other charts and keeps the rest of it. Returns its description and the report."""
+        before = self.layout(dashboard_id)
+        settings = {k: v for k, v in before["settings"].items() if k != "logo"} | ({"title": one_line(title, 80)} if title else {})
+        return self._change(dashboard_id, _layout_text(settings, charts, before["filters"] if filters is None else filters), KEEP, _all_charts_or_none, run_id)
+
     def save_dashboard(self, dashboard_id, layout, logo=None):
-        """Keeps what was changed in the dashboard's editor. If the changed layout doesn't work, the
-        old one stays."""
+        """Keeps what was changed in the dashboard's editor."""
+        return self._change(dashboard_id, str(layout)[:200_000], logo)[0]
+
+    def _change(self, dashboard_id, layout, logo, check=lambda report: None, run_id=None):
+        """If the changed layout doesn't work, the old one stays."""
         with self.lock:
             folder = self._dashboard_folder(dashboard_id)
             before = {}
@@ -504,21 +642,26 @@ class Workspace:
                     with open(os.path.join(folder, name), "rb") as f:
                         before[name] = f.read()
             try:
-                self._store_logo(folder, logo)
-                _write(os.path.join(folder, "layout.txt"), str(layout)[:200_000])
-                return self._build(dashboard_id)
+                if logo is not KEEP:
+                    self._store_logo(folder, logo)
+                write_file(os.path.join(folder, "layout.txt"), layout)
+                info, report = self._build(dashboard_id, run_id)
+                check(report)
+                return info, report
             except Problem:
                 self._store_logo(folder, None)
                 for name, content in before.items():
-                    _write(os.path.join(folder, name), content)
+                    write_file(os.path.join(folder, name), content)
+                if check is _all_charts_or_none:
+                    self._build(dashboard_id)  # the page may be the new one already
                 raise
 
     def share_dashboard(self, dashboard_id, shared):
         with self.lock:
             folder, info = self._dashboard_folder(dashboard_id), self.dashboard(dashboard_id)
             info["shared"] = bool(shared)
-            _write_json(os.path.join(folder, "info.json"), info)
-            return self._build(dashboard_id)
+            write_json(os.path.join(folder, "info.json"), info)
+            return self._build(dashboard_id)[0]
 
     def remove_dashboard(self, dashboard_id):
         with self.lock:
@@ -533,12 +676,12 @@ class Workspace:
     # ---------------------------------------------------------------- the company's look
 
     def settings(self):
-        return {"company": "", "color": None, "logo": None, **_read_json(os.path.join(self.store, "settings.json"), {})}
+        return {"company": "", "color": None, "logo": None, **read_json(os.path.join(self.store, "settings.json"), {})}
 
     def save_settings(self, changes):
         settings = self.settings()
         if "company" in changes:
-            settings["company"] = _one_line(changes["company"], 80)
+            settings["company"] = one_line(changes["company"], 80)
         if "color" in changes:
             color = changes["color"]
             if color and not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
@@ -548,8 +691,28 @@ class Workspace:
             if changes["logo"]:
                 read_picture(changes["logo"])
             settings["logo"] = changes["logo"] or None
-        _write_json(os.path.join(self.store, "settings.json"), settings)
+        write_json(os.path.join(self.store, "settings.json"), settings)
         return settings
+
+
+def _layout_text(settings, charts, filters):
+    """A dashboard written down, one chart per line, as "--layout" reads it."""
+    lines = [one_line(chart, 300) for chart in charts if str(chart).strip()]
+    for line in lines:
+        # Such a line would be a setting or a comment instead. A logo, for example, would name a file.
+        if re.match(r"#|(title|color|logo|filters?)\s*:", line, re.IGNORECASE):
+            raise Problem(f"'{line}' isn't a chart.")
+    if not lines:
+        raise Problem("A dashboard needs at least one chart.")
+    top = [f"{name}: {value}" for name, value in settings.items()]
+    return "\n".join([*top, *([f"filter: {', '.join(map(one_line, filters))}"] if filters else []), "", *lines, ""])
+
+
+def _all_charts_or_none(report):
+    """Somebody who sees the dashboard would wonder about a chart that is missing. Whoever asked for
+    it can correct it."""
+    if report.get("visuals_left_out"):
+        raise Problem(" ".join(f"'{v['visual']}' can't be shown. {v['why']}" for v in report["visuals_left_out"]))
 
 
 def read_picture(text):

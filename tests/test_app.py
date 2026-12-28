@@ -217,7 +217,7 @@ def quick_page(self, folder, info, line, name, run_id=None):
     info["mark"] = self.mark(info["file"])
     with open(os.path.join(folder, name), "w") as f:
         f.write(f"<title>{info['title']}</title>" + ("only what is shown" if "--locked" in line else "Braund, Mr. Owen Harris"))
-    return {"title": info["title"], "row_count": 891, "columns_in_the_page": ["Age"], "filters": [], "visuals": []}
+    return {"title": info["title"], "row_count": 891, "columns_in_the_page": ["Age"], "filters": [], "visuals": [{"visual": "number of rows"}]}
 
 
 def test_corrections_by_hand_are_never_overwritten(workspace, tmp_path, monkeypatch):
@@ -335,7 +335,7 @@ def test_nothing_outside_the_folder_can_be_read_or_opened(client, tmp_path, monk
 def test_the_page_and_its_parts(client):
     status, page, answer = client("GET", "/")
     assert status == 200 and "script-src 'self'" in answer.getheader("Content-Security-Policy")
-    for part in ("/app.js", "/report.js", "/app.css", "/base.css", "/icon.svg"):
+    for part in ("/app.js", "/chat.js", "/report.js", "/app.css", "/chat.css", "/base.css", "/icon.svg"):
         assert part.encode() in page and client("GET", part, headers={})[0] == 200
 
 

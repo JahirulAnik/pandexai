@@ -8,6 +8,7 @@ import pandas as pd
 from cleaner import clean_dataframe, parse_fill_rules
 from command import CommandLine
 from discovery import split_sheet
+from extras import MissingExtra
 from loaders import load_dataframe
 
 # Besides cleaning, this file holds what every other command shares: opening a
@@ -31,7 +32,11 @@ def results_folder(path, kind):
 def _excel_ready(series):
     from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 
-    if pd.api.types.is_numeric_dtype(series) or pd.api.types.is_datetime64_any_dtype(series):
+    if pd.api.types.is_datetime64_any_dtype(series):
+        known = series.dropna()
+        # Days without a time are written as days. Excel would show 2025-01-31 00:00:00 otherwise.
+        return series.dt.date.astype(object).where(series.notna(), None) if (known == known.dt.normalize()).all() else series
+    if pd.api.types.is_numeric_dtype(series):
         return series
     return series.map(lambda v: ILLEGAL_CHARACTERS_RE.sub("", v) if isinstance(v, str) else v)
 
@@ -215,13 +220,22 @@ def json_safe(value):
     return None if pd.isna(value) else str(value).removesuffix(" 00:00:00")
 
 
+def missing_package(e):
+    """{"needs": ...} if an error goes back to a package that isn't there, so that the app can get it."""
+    while e is not None:
+        if isinstance(e, MissingExtra):
+            return {"needs": e.module}
+        e = e.__cause__
+    return {}
+
+
 def run_command(command):
     """Runs command(argv) and prints its report as one JSON object, or exits 1 with
     {"error": "plain English reason"}."""
     try:
         report = command(sys.argv[1:])
     except Exception as e:
-        print(json.dumps({"error": friendly_error_message(e, "this file")}))
+        print(json.dumps({"error": friendly_error_message(e, "this file"), **missing_package(e)}))
         sys.exit(1)
     print(json.dumps(json_safe(report), indent=2))
 

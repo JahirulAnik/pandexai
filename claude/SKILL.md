@@ -1,6 +1,6 @@
 ---
 name: pandexai
-description: Cleans, combines, checks, compares and analyzes spreadsheets (CSV, Excel, JSON) with real pandas scripts, and builds interactive dashboards from them. Use it whenever someone adds a data file and wants it cleaned, deduplicated, merged with another file, validated against rules, compared with an older version, searched for errors or unusual values, summarized, analyzed, or shown as charts or a dashboard, even if they don't name PandexAI.
+description: Cleans, combines, reshapes, checks, compares and analyzes spreadsheets and other data files (Excel, CSV, JSON, Parquet, SQLite) with real pandas scripts, answers SQL about them, and builds interactive dashboards. Use it whenever someone adds a data file and wants it cleaned, deduplicated, merged with another file, reshaped, given new calculated columns, validated against rules, compared with an older version or last year, searched for errors or unusual values, summarized, analyzed, or shown as charts or a dashboard, even if they don't name PandexAI.
 license: MIT
 ---
 
@@ -29,10 +29,14 @@ options, the fields of the report, and how to present them.
 
 | Name | What people ask for |
 |---|---|
+| fetch | a table on a web page or a file on the web, if this environment can go online |
 | clean | duplicates, blanks, messy dates and spelling |
 | gather | several files, or the sheets of a workbook, combined into one |
+| prepare | columns renamed, split, calculated or looked up, rows filtered, tables turned around |
 | profile | a quick look at what is in each column |
 | analyze | trends, connections, differences between groups, outliers |
+| calculate | one exact number or ranking: sales in March, the ten best customers, every open order |
+| sql | questions in SQL, or ones that need several files at once |
 | validate | checking the data against rules |
 | compare | what changed between two files, or between two months or years |
 | anomalies | what doesn't fit: unknown customers, contradictions, sudden jumps, gaps |
@@ -42,12 +46,16 @@ options, the fields of the report, and how to present them.
   the cause, otherwise pass the message on in plain words.
 - One sheet of a workbook is written `sales.xlsx::February`, in quotes if there are spaces.
 - After gather, the other commands use the combined file if you give them no file name.
+- A number that isn't in a report yet comes from calculate, even a difference or a share.
 - Messy data first needs clean. Offer it before you analyze or build a dashboard.
+- If a report contains `needs`, install the package that "error" names with pip, and run the
+  command again. If this environment can't install it, say what isn't possible because of that.
 
 Mention these notes from a report whenever they appear, because they affect the result:
 `malformed_rows_skipped` (lines that were left out), `sheet_note` (other sheets weren't
 read), `header_note` (the table doesn't start in the first row: say this first, the other
-results aren't usable), `encoding_note`, `separator_note`, `date_order_assumed`.
+results aren't usable), `encoding_note`, `separator_note`, `records_note`,
+`date_order_assumed`, `not_all_dates`, `limited_to` (rows are missing: totals are too low).
 
 ## Handing over the result
 

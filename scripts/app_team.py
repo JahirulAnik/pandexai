@@ -11,7 +11,8 @@ import time
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from app_http import DASHBOARD_RULES, PAGE_RULES, TYPES, WEB, Handler, Server
-from app_workspace import Problem, _read_json, _write_json
+from app_workspace import Problem
+from storage import read_json, write_json
 
 # The dashboards for colleagues. This server can be reached from the whole network, so it knows
 # only three things: a password, the list of shared dashboards, and their pages. It has no way to
@@ -85,7 +86,7 @@ class TeamServer:
         return self.server is not None
 
     def _saved(self):
-        return _read_json(self.file, {})
+        return read_json(self.file, {})
 
     def status(self):
         saved = self._saved()
@@ -114,7 +115,7 @@ class TeamServer:
             if message["on"] and "hash" not in saved:
                 raise Problem("Choose a password first, so that only your team can open the dashboards.")
             saved["on"] = bool(message["on"])
-        _write_json(self.file, saved)
+        write_json(self.file, saved)
         if saved.get("on"):
             self.start()
         else:

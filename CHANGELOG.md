@@ -3,6 +3,50 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+- A chat in the app. Write "clean this file and show our best customers", and the AI does it
+  with the same commands as the buttons, shows every step, and explains the result.
+  - Each company chooses who answers: Claude with its own key, or a free model on its own
+    computer with Ollama, which the app downloads. Everything else works without an AI.
+  - Numbers in an answer are compared with the results. One that nobody calculated is marked.
+  - The AI only gets file names, columns and shortened results, never a whole file. It can't
+    change or delete files, share dashboards or go to addresses on the internet.
+  - What talks to Claude (Anthropic's official package) is installed when somebody connects
+    Claude, and not before.
+- `/pandex calculate [file]`: one exact number, a ranking, a development over time, or the rows
+  that meet conditions, such as `--what "total amount" --by customer --only "year = 2025"
+  --top 10`. A value the file doesn't have is an error and never a 0. `--save` keeps the
+  complete result as a workbook. In the app it is the button "Calculate".
+- "Add data" in the app, and `/pandex fetch`: a file or a table from the web, links from Google
+  Sheets, OneDrive, SharePoint, Dropbox and GitHub, a whole folder as one table, a table that was
+  copied, and databases (Snowflake, SQL Server, PostgreSQL, MySQL, others through ODBC).
+  - Everything becomes a file in the folder, so all commands work with it. It can be fetched again
+    with one click, or by itself while the app is open, and dashboards follow.
+  - Databases are only read. Passwords are kept like the key of the chat, and never appear on a
+    command line.
+- `/pandex prepare [file]` and the page "Prepare": change a table step by step, like Power Query.
+  Rename, split, join, filter, sort, replace, fill, look up in another file, group, unpivot, pivot,
+  and formulas like in Excel and Power BI. The steps are done again when the file changes.
+- `/pandex sql "<query>"` and the page "SQL": every file is a table. Worksheets with completion, a
+  history, and a look at every column of an answer. An answer can be saved as a file that follows
+  its files, also with `create table x as select ...`. A worksheet can ask a connected database too.
+- More in dashboards: several pages, notes, comparisons with last year, running totals, growth,
+  moving averages, goals, formulas with `+ - * /` and brackets, and areas, donuts, treemaps, funnels,
+  waterfalls, matrices with totals, scatter plots and histograms. Tables have quiet bars, and the
+  numbers of every chart can be saved for Excel.
+- More kinds of files: `.xls`, `.xlsb`, `.xlsm`, `.ods`, `.tsv`, `.jsonl`, `.xml`, `.parquet`, SQLite,
+  Stata and SAS, and JSON documents with the records somewhere inside.
+- The chat can prepare tables, ask in SQL, and fetch a file again that the person has added.
+
+### Changed
+- What only some people need is installed when it is used for the first time: DuckDB for SQL and
+  Parquet, the driver of a database, and the reader for old Excel files. pandas and openpyxl are
+  still the only packages that everybody gets.
+- Dates without a time are written to Excel files as days, without 00:00:00.
+- In the app, a report comes before its buttons when there is no room for both side by side.
+
 ## [0.3.0] - 2026-12-27
 
 ### Added

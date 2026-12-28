@@ -5,6 +5,7 @@ color: #0a7d5a
 logo: logo.svg
 filter: region, product, channel
 
+page: Overview
 Orders: number of rows
 Revenue: total amount in €
 Profit: total profit in €
@@ -17,4 +18,22 @@ Revenue by product: total amount by product in €
 Best customers: total amount by customer top 7 in €
 Revenue by region and product: total amount by region and product in €
 Margin by product and region: total profit / total amount by product and region in %
-Products: table of total amount, total profit, total quantity, number of rows by product
+
+page: This year and last year
+Revenue so far: total amount vs last year in €
+Orders so far: number of rows vs last year
+Margin so far: total profit / total amount vs last year in %
+Added up over the year: total amount by month running within the year vs last year in € full
+Products: total amount by product vs last year in € half
+Regions: table of total amount, number of rows by region vs last year half
+
+page: Products and customers
+Products per month: total amount by month and product as share full
+Where revenue comes from: total amount by region as donut in € half
+All customers: total amount by customer as treemap in € half
+Order size and value: scatter of number of rows, average amount by customer half
+What is left: total profit by product as waterfall in € half
+How big orders are: spread of amount half
+Growth: total amount by quarter vs last year as growth half
+Products and regions: total amount by product and region as matrix in € full
+text: These orders are made up. Press “Edit dashboard” to change anything on this page.

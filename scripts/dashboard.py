@@ -6,7 +6,18 @@ import re
 from datetime import date
 
 from clean import CommandLine, json_safe, open_table, resolve_input_path, results_folder, run_command
-from visuals import dimension_label, main_date, pack, parse_visual, prepare, pretty, suggest_dashboard, visual_facts
+from visuals import (
+    dimension_label,
+    main_date,
+    pack,
+    page_date,
+    prepare,
+    pretty,
+    read_visuals,
+    suggest_dashboard,
+    tidy_facts,
+    visual_facts,
+)
 
 LAYOUT_FILE = "pandex-dashboard.txt"
 PAGE_FOLDER = os.path.dirname(os.path.abspath(__file__))
@@ -56,7 +67,7 @@ def read_logo(path):
 
 def source_name(path):
     """What the data is called for people. "cleaned.xlsx" says nothing, the folder it is in does."""
-    made = re.fullmatch(r"(.+)_(cleaned|gathered)_results", os.path.basename(os.path.dirname(path)))
+    made = re.fullmatch(r"(.+)_(cleaned|gathered|prepared)_results", os.path.basename(os.path.dirname(path)))
     return made[1] if made else os.path.basename(path)
 
 
@@ -95,14 +106,10 @@ def dashboard_file(path, visuals=(), filters=(), title=None, color=None, logo=No
         texts, suggested = suggest_dashboard(table, dates)
         wanted_filters = wanted_filters or suggested
 
-    parsed, left_out = [], []
-    for text in texts:
-        try:
-            parsed.append(parse_visual(text, table, dates))
-        except ValueError as e:
-            if source != layout_path:
-                raise
-            left_out.append({"visual": text, "why": str(e)})
+    parsed, pages, problems = read_visuals(texts, table, dates)
+    left_out = [{"visual": text, "why": why} for text, why in problems]
+    if problems and source != layout_path:
+        raise ValueError(problems[0][1])
     if not parsed:
         raise ValueError(f"None of the visuals in {layout_path} fit this file. {left_out[0]['why']}")
 
@@ -121,7 +128,7 @@ def dashboard_file(path, visuals=(), filters=(), title=None, color=None, logo=No
         "title": title, "source": source_name(path), "built": date.today().isoformat(), "rowCount": len(df),
         "color": read_color(color or layout["color"]) if color or layout.get("color") else None,
         "logo": read_logo(logo or layout["logo"]) if logo or layout.get("logo") else None,
-        "locked": locked, **pack(table, dates, parsed, list(dict.fromkeys(filter_columns)), only_shown=locked),
+        "locked": locked, "pages": pages, **pack(table, dates, parsed, list(dict.fromkeys(filter_columns)), only_shown=locked),
     }
     folder = results_folder(path, "dashboard")
     output_path = os.path.join(folder, "dashboard.html")
@@ -131,10 +138,12 @@ def dashboard_file(path, visuals=(), filters=(), title=None, color=None, logo=No
     report = {
         "file": path, "row_count": len(df), "title": title, "output_folder": folder, "dashboard_file": output_path,
         "visuals_source": source, "filters": [str(c) for c in filter_columns],
-        "visuals": [visual_facts(v, table, dates) for v in parsed],
+        "visuals": [tidy_facts(visual_facts(v, table, dates, page_date(parsed, dates))) for v in parsed],
         "columns_in_the_page": [entry["name"] for entry in [*data["dims"], *data["amounts"]]],
     }
     report["columns_in_the_page"] = list(dict.fromkeys(report["columns_in_the_page"]))
+    if pages:
+        report["pages"] = pages
     if left_out:
         report["visuals_left_out"] = left_out
     if dates:

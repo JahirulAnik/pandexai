@@ -126,6 +126,13 @@ h1 { margin: 0; font-size: 24px; font-weight: 650; letter-spacing: -0.01em; over
 .menu .custom label:hover { background: none; }
 .chip { border-radius: 999px; }
 
+.pages { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid var(--grid); }
+.pages button, .pages input { min-height: 36px; padding: 6px 14px; border: 0; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0; background: none; color: var(--ink-2); cursor: pointer; }
+.pages button:hover { background: var(--wash); color: var(--ink); }
+.pages button[aria-current] { border-bottom-color: var(--accent); color: var(--ink); font-weight: 600; }
+.pages input[type="text"] { width: 170px; border-bottom-color: var(--accent); background: var(--surface); color: var(--ink); font-weight: 600; cursor: text; }
+.pages .more { font-weight: 400; }
+
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 12px; }
 .visuals { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; }
 .tile {
@@ -170,6 +177,15 @@ svg .unfinished { opacity: 0.4; }
 svg .area { opacity: 0.1; }
 svg .dot { stroke: var(--surface); stroke-width: 2; }
 svg .cross { stroke: var(--axis); stroke-width: 1; }
+svg .goal { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 5 4; }
+svg .earlier { stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; opacity: 0.62; }
+svg .layer { stroke: var(--surface); stroke-width: 1.5; }
+svg .veil { fill: var(--surface); opacity: 0.55; }
+svg .slice { stroke: var(--surface); stroke-width: 2; }
+svg .link { fill: var(--accent); opacity: 0.16; }
+svg text.halo { paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+svg text.on { fill: var(--on-accent, #fff); font-weight: 600; }
+svg text.middle { font-size: 22px; font-weight: 650; }
 svg .pick { cursor: pointer; }
 svg .pick:hover .mark { filter: brightness(1.12); }
 svg .pick:focus { outline: none; }
@@ -183,6 +199,7 @@ svg .faded { opacity: 0.25; }
 }
 .legend button:hover { color: var(--ink); }
 .legend button[disabled] { cursor: default; color: var(--ink-2); }
+.legend li > span { display: inline-flex; align-items: center; gap: 6px; padding: 2px 0; color: var(--ink-2); font-size: 12px; }
 .legend i { flex: none; width: 10px; height: 10px; border-radius: 3px; }
 .legend i.key { width: 14px; height: 3px; border-radius: 2px; }
 
@@ -197,6 +214,20 @@ td button { padding: 0; border: 0; background: none; cursor: pointer; text-align
 td button:hover { text-decoration: underline; }
 tr.sum td { font-weight: 600; border-bottom: 0; }
 tr.faded { opacity: 0.35; }
+td.barred { background: linear-gradient(color-mix(in srgb, var(--accent) 16%, transparent) 0 0) no-repeat 100% 50% / calc(var(--part) * 0.82) calc(100% - 9px); }
+.matrix td, .matrix th { white-space: nowrap; }
+.matrix tbody th { position: sticky; left: 0; z-index: 1; top: auto; text-align: left; padding-left: 0; background: var(--surface); color: var(--ink); font-weight: 400; }
+.matrix th button { color: inherit; }
+.matrix tr.sum th { border-bottom: 0; font-weight: 600; }
+.matrix .sum { font-weight: 600; color: var(--ink); }
+.ringed { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 24px; }
+.ringed .ring { overflow: visible; }
+.text .words { margin: 0; max-width: 90ch; font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; }
+.tile.text { justify-content: center; }
+.tile.text .head { margin: 0; min-height: 0; }
+.tile.text .head h2:empty, .tile.text .note { display: none; }
+.progress { height: 6px; margin: 6px 0 5px; overflow: hidden; border-radius: 3px; background: var(--wash); }
+.progress i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
 table.parts { margin-top: 8px; }
 table.parts tr:last-child td { border-bottom: 0; }
 .named { display: inline-flex; align-items: center; gap: 8px; }
@@ -248,19 +279,25 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.4); }
 .form .field { margin-bottom: 12px; }
 .form .field > span { display: block; margin-bottom: 4px; color: var(--ink-2); font-size: 12px; }
 .form .pair { display: flex; gap: 6px; margin-bottom: 6px; }
+.form .pair + select, .form select + .pair { margin-bottom: 6px; }
 input[type="text"], input[type="number"], select {
   width: 100%; min-width: 0; padding: 7px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--page);
 }
 select { background: var(--page); }
 .form .ends { display: flex; gap: 8px; padding-top: 6px; }
+.form .tick { display: flex; align-items: center; gap: 8px; }
+.form .formula { margin: 0 0 8px; padding: 8px 10px; border-radius: 6px; background: var(--wash); overflow-wrap: anywhere; }
+.form textarea { width: 100%; padding: 7px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--page); color: inherit; font: inherit; resize: vertical; }
 @media (max-width: 760px) {
+  .ringed { grid-template-columns: 1fr; justify-items: center; }
+  .ringed table { width: 100%; }
   .form { grid-template-columns: 1fr; }
   .form .fields { border-right: 0; }
 }
 
 @media print {
   body { max-width: none; padding: 0; background: #fff; }
-  .actions, .tools, .settings, .add, .filters .menu, .filters .button:not(.on) { display: none !important; }
+  .actions, .tools, .settings, .add, .pages .more, .filters .menu, .filters .button:not(.on) { display: none !important; }
   .tile { break-inside: avoid; }
   .scroll { max-height: none; }
 }

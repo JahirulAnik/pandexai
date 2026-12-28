@@ -28,6 +28,11 @@ scripts/
   discovery.py, command.py what counts as a data file, and reading a command line. Both work without pandas,
                            so that the app opens at once
   loaders.py               load_dataframe(path) -> (df, duplicate_column_names, notes)
+  readers.py               the less common kinds of files, tables on web pages, records inside JSON documents
+  extras.py                packages that only some people need, and how to get them
+  storage.py               writing small files safely, and keeping keys and passwords
+  sources.py               the web, folders and databases. Every database is only read
+  fetch.py                 CLI entry: gets data from one of them and keeps it as a file
   cleaner.py               pure-pandas transforms + clean_dataframe() orchestrator, date and ID helpers
   clean.py                 CLI entry: clean_file(path) -> writes <name>_cleaned_results/*.xlsx, prints JSON.
                            Also holds what every entry script shares: open_table(), write_workbook(),
@@ -35,9 +40,14 @@ scripts/
   gatherer.py              which columns connect the files (name AND value overlap), how to reach every file
                            without multiplying rows, then join, stack or linked sheets
   gather.py                CLI entry: gather_files(paths) -> writes <first>_gathered_results/gathered.xlsx
+  formula.py               formulas for new columns: taken apart here and calculated with pandas, never run as a program
+  preparer.py              the steps of prepare.py, each written as one line in plain words
+  prepare.py               CLI entry: prepare_file(path, steps) -> writes <name>_prepared_results/prepared.xlsx
+  sql.py                   CLI entry: every file is a table in DuckDB, which is told that there is nothing else
   checks.py                data-quality heuristics used by profile.py
   profile.py               CLI entry: per-column profile
   analyze.py               CLI entry: profile + correlations, trends, group comparisons, outliers
+  calculate.py             CLI entry: one exact answer. Measures and groups as in visuals.py, conditions as in validator.py
   validator.py             rule parser and checker, automatic rules
   validate.py              CLI entry: validate_file(path) -> writes <name>_validated_results/failed_rows.xlsx
   comparer.py              row matching, cell differences, totals, periods
@@ -54,8 +64,16 @@ scripts/
   app_http.py              what both servers have in common (headers, limits, the rules for pages)
   app_workspace.py         the folder as the app sees it: files, runs, reports, dashboards, keeping them up to date.
                            Runs the scripts above, each in a process of its own
+  app_helper.py            a process that stays there between two jobs, with files loaded and databases signed in
+  app_sources.py           connections, where each file came from, and fetching it again
+  app_sql.py               worksheets, their history, and answers that become files
+  app_prepare.py           the page on which a table is changed step by step
+  app_chat.py              the chat: the AI's instructions and tools, what it gets to see, the loop, and the check of
+                           its numbers. Changing the instructions or tools starts running chats anew
+  app_ai.py                the connection to Claude (official package, installed on demand) or Ollama, and the key
   web/                     the app's pages. base.css has the colors, report.js turns reports into sentences,
-                           app.js is the window, team.* and sign-in.html are for colleagues
+                           app.js is the window, chat.js the chat, data.js "Add data", prepare.js and sql.js the pages
+                           with these names, team.* and sign-in.html are for colleagues
 claude/                    what is different in the plugin for the Claude app: SKILL.md, README, manifest, icon
 tools/build_claude_plugin.py  puts claude/, commands/ and scripts/ (without the app) into dist/pandexai-for-claude.zip
 commands/*.md              per-command instructions for the AI (input, how to run, JSON fields, tone)
@@ -101,7 +119,7 @@ input file. Don't commit new ones.
 | What | Command | Notes |
 |---|---|---|
 | Lint | `ruff check scripts tests tools` | `ruff check --fix` auto-fixes import order |
-| Tests | `pytest` (or `npm test`) | About two minutes. Real-data tests and CLI tests run the scripts as subprocesses, exactly like the AI does |
+| Tests | `pytest` (or `npm test`) | With `pytest-xdist`, `pytest -n 4` is much faster. Real-data tests and CLI tests run the scripts as subprocesses, exactly like the AI does |
 
 CI runs both on every push and PR (see below). Please run them before opening a PR.
 
@@ -120,13 +138,20 @@ The rule: test against real data, not data invented to pass. There is no smoke t
   assert both the transformed values and the change count.
 - **The dashboard page** calculates in JavaScript what `visuals.py` calculates in pandas.
   `tests/test_dashboard.py` runs both on real data with random filters and compares every
-  number, so a new kind of visual needs an entry in its `VISUALS` list. Those tests need
-  Node.js and are skipped without it. How the page looks has to be checked in a browser.
+  number, so a new kind of visual needs an entry in its `VISUALS` list, or a test in
+  `tests/test_dashboard_more.py`. Those tests need Node.js and are skipped without it. How the
+  page looks has to be checked in a browser.
+- **Databases.** `tests/test_sources.py` puts SQLite behind a stand-in for every driver, so the
+  queries are really carried out. Whether a real server accepts the connection has to be tried.
 - **The app.** `tests/test_app.py` is mostly about who can reach what: the key, other web pages,
   paths that lead outside the folder, and what colleagues get to see. A new address in one of the
   servers needs a test there. `tests/test_app_report.py` runs the commands on real data and reads
   the sentences the app makes of them, so a new field in a report needs a sentence in
   `web/report.js` too. How the app looks has to be checked in a browser, in light and dark.
+- **The chat.** `tests/test_app_chat.py` writes down what the AI says and checks everything around
+  it. `tests/fake_ai.py` stands in for Anthropic and Ollama, and refuses what the real ones would
+  refuse, above all a history that was changed afterwards. Whether an AI picks the right tool can't
+  be tested that way: try new instructions with a real one.
 - **The JSON contract** (field names, exit codes, output file names, friendly error
   text) is in `tests/test_scripts_cli.py`. `test_fixtures/` holds only inputs that cannot
   be downloaded: an empty file, a corrupted `.xlsx`, a latin-1 export, and one hand-made
@@ -160,7 +185,8 @@ The rule: test against real data, not data invented to pass. There is no smoke t
 3. Add a row to the table in `.claude/commands/pandex.md` and a line to `SKILL.md`.
 4. Unit tests in `tests/test_<name>er.py`, and a real-data test in `tests/test_real_data.py`.
 5. In the app: an entry in `COMMANDS` and `command_line()` in `app_workspace.py`, in `TOOLS` in
-   `web/app.js`, and in `EXPLAIN` in `web/report.js`. In the Claude plugin: a row in
+   `web/app.js`, and in `EXPLAIN` in `web/report.js` (`fetch`, `sql` and `prepare` have pages of
+   their own instead). In the Claude plugin: a row in
    `claude/SKILL.md`. Tests fail if one of these is missing.
 6. Nothing in `bin/pandex.js` needs to change: it copies whole directories.
 
@@ -197,13 +223,17 @@ Mistakes we have already made, so you do not have to:
 - The app's server listens on 127.0.0.1 and needs its key for everything. The team's server must
   never get a way to the files, the reports or the commands.
 - Dashboards run in a sandboxed frame, because they hold data from files.
+- The AI in the chat gets a tool only if the worst it can do with it is make a new file. Whatever it
+  gets to see is put together in `app_chat.py`. The key never goes to the page, into the folder with
+  the data, or into a log.
 
 ## Style
 
 - Python: `ruff` with `E`, `F`, `I` rules, 120-column lines. No type-checker yet.
 - Prefer plain functions over classes. No new runtime dependencies beyond pandas and
   openpyxl without a discussion first: everything gets `pip install`ed into every
-  user's project.
+  user's project. What only some people need goes into `extras.py`. Get it with `need("duckdb")`:
+  the app installs it at that moment, and on the command line the error says how.
 - Error messages shown to end users are plain English, no stack traces. Add new cases
   to `friendly_error_message()` in the relevant entry script.
 - Commit messages: imperative, explain the *why* in the body if it isn't obvious.

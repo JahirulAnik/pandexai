@@ -1,9 +1,9 @@
 # PandexAI
 
-PandexAI is an AI-native data CLI: cleaning, combining, analyzing, validating
-and comparing data files. It runs inside AI coding CLIs
-(Claude Code, Cursor, etc.) to handle deterministic data work as real code,
-and hands the AI clean, structured output to reason over.
+PandexAI is an AI-native data CLI: getting, cleaning, combining, reshaping,
+analyzing, validating and comparing data, and dashboards from it. It runs
+inside AI coding CLIs (Claude Code, Cursor, etc.) to handle deterministic data
+work as real code, and hands the AI clean, structured output to reason over.
 
 ## Core rule: judgment vs execution
 
@@ -41,21 +41,35 @@ these, because they affect the result:
 - "encoding_note": the file was not UTF-8, so some characters may look wrong
 - "separator_note": the CSV uses semicolons, tabs or bars instead of commas
   (normal in much of Europe, one short mention is enough)
+- "records_note": the rows were found inside a bigger JSON document
+
+If the JSON contains "needs", one more package is missing that only some people
+need, such as DuckDB for SQL. "error" then holds the line that installs it. Run
+that line, and then the command again.
 
 ## Available commands
 
+- fetch - gets a file or a table from the web, a whole folder of files, or a
+  table of a database into the project. See commands/fetch.md.
 - clean - diagnoses and cleans a CSV, Excel or JSON file, writing
   cleaned.xlsx and review files into <name>_cleaned_results/. See
   commands/clean.md.
 - gather - combines two or more files into one workbook: joined on a column
   with real value overlap, stacked if they have the same columns, or kept as
   linked sheets. See commands/gather.md.
+- prepare - changes a table step by step, like Power Query: rename, split,
+  calculate, filter, look up, group, unpivot and pivot. See commands/prepare.md.
 - profile - read-only per-column statistics and data-quality signals for a
   single file (nulls, blanks, casing, duplicates). Nothing is written to
   disk. See commands/profile.md.
 - analyze - the full read-only analysis: everything profile reports, plus
   correlations, trends over time, group comparisons, and outlier flagging.
   Nothing is written to disk. See commands/analyze.md.
+- calculate - answers one question exactly: a number, a ranking, a development over
+  time, or the rows that meet conditions. Use it for every number that isn't in
+  another report. See commands/calculate.md.
+- sql - answers a question written in SQL. Every file in the project folder is
+  a table. See commands/sql.md.
 - validate - checks a file against the user's rules ("amount >= 0"), or
   against general checks, and lists every row that breaks one. See
   commands/validate.md.
@@ -63,15 +77,17 @@ these, because they affect the result:
   in one file. See commands/compare.md.
 - anomalies - references between files that lead nowhere, contradictions,
   extreme values, spikes and gaps over time. See commands/anomalies.md.
-- dashboard - an interactive dashboard in a single HTML file: key figures,
-  charts, filters, and an editor to add and change charts without code. See
-  commands/dashboard.md.
-- app - opens all of this as an app in the browser, with buttons, and shares
-  dashboards with colleagues in the same network. See commands/app.md.
+- dashboard - an interactive dashboard in a single HTML file: pages, key figures,
+  charts, comparisons with last year, filters, and an editor to change all of it
+  without code. See commands/dashboard.md.
+- app - opens all of this as an app in the browser, with buttons and a chat, and
+  shares dashboards with colleagues in the same network. See commands/app.md.
 
-Every command except app can be run without a filename after gather, and then
-uses what gather last produced. One sheet of a workbook is written as
+Every command except fetch, sql and app can be run without a filename after
+gather, and then uses what gather last produced. One sheet of a workbook is written as
 sales.xlsx::February, for every command (in quotes if there are spaces).
 No command ever modifies the user's original files.
 Results are written to a new folder next to the input file, named
-<name>_<cleaned|gathered|validated|compared|anomalies|dashboard>_results.
+<name>_<cleaned|gathered|prepared|validated|compared|anomalies|dashboard>_results.
+Only fetch and sql write their file into the project folder itself, because it is
+data that the other commands can use.

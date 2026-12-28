@@ -11,7 +11,9 @@ Add a CSV, Excel or JSON file to the chat and write, for example:
 
 - "Clean this file. Fill missing ages with the average and leave notes empty."
 - "Combine these three files into one."
+- "Split the name, add the city from customers.xlsx, and keep only this year."
 - "What changed between January and February?"
+- "Who are our ten best customers, and what did the north sell in March?"
 - "Check that no amount is negative and every order has a customer."
 - "Make a dashboard with revenue per month and our ten best customers. Our color is #0a7d5a."
 

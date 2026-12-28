@@ -5,7 +5,18 @@ import os
 import warnings
 
 import pandas as pd
-from discovery import EXCEL_EXTENSIONS, split_sheet
+from discovery import BOOK_EXTENSIONS, DATA_EXTENSIONS, DATABASE_EXTENSIONS, EXCEL_EXTENSIONS, split_sheet
+from extras import need
+from readers import (
+    database_tables,
+    find_records,
+    flatten,
+    ods_sheets,
+    read_database,
+    read_ods,
+    read_parquet,
+    read_xml,
+)
 
 # Tried in this order, so a file that uses "," is never split on anything else.
 SEPARATORS = {",": "commas", ";": "semicolons (;)", "\t": "tabs", "|": "vertical bars (|)"}
@@ -16,8 +27,8 @@ DECIMAL_COMMA_NUMBER = r"-?(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d+)?"
 
 
 def load_dataframe(path):
-    """Reads a CSV, Excel, or JSON file into a pandas DataFrame. For a workbook this is its
-    first sheet, or the one named in the path (see split_sheet).
+    """Reads any kind of data file into a pandas DataFrame. For a workbook or a database this is its
+    first sheet or table, or the one named in the path (see split_sheet).
     Returns (dataframe, list_of_duplicate_column_names, notes) where notes is a
     dict that may contain:
       encoding_note            - the file was not UTF-8 and was read as Windows text
@@ -25,17 +36,18 @@ def load_dataframe(path):
       malformed_rows_skipped   - number of CSV lines with too many fields
       malformed_row_numbers    - their 1-based line numbers (first 20)
       sheet_note               - the workbook has more sheets, only the first was read
+      records_note             - the records were found inside a bigger JSON document
       header_note              - the first row doesn't seem to hold the column names
     """
     path, sheet = split_sheet(path)
     ext = os.path.splitext(path)[1].lower()
-    if sheet is not None and ext not in EXCEL_EXTENSIONS:
+    if sheet is not None and ext not in BOOK_EXTENSIONS:
         raise ValueError(f"'{os.path.basename(path)}' isn't an Excel workbook, so it has no sheet '{sheet}'.")
 
-    if ext == ".csv":
+    if ext in TEXT_EXTENSIONS:
         return _load_csv(path)
-    if ext in EXCEL_EXTENSIONS:
-        df, notes = _load_excel(path, sheet)
+    if ext in BOOK_EXTENSIONS:
+        df, notes = _load_book(path, ext, sheet)
         unnamed = sum(str(c).startswith("Unnamed: ") for c in df.columns)
         if unnamed > len(df.columns) / 2:
             notes["header_note"] = (
@@ -43,11 +55,11 @@ def load_dataframe(path):
                 "above the table, the results are not usable: delete the rows above the column names and try again."
             )
     elif ext == ".json":
-        df, notes = _load_json(path), {}
+        df, notes = _load_json(path)
+    elif ext in READERS:
+        df, notes = READERS[ext](path), {}
     else:
-        raise ValueError(
-            f"Unsupported file type '{ext}'. PandexAI currently supports .csv, .xlsx, and .json files."
-        )
+        raise ValueError(f"Unsupported file type '{ext}'. PandexAI reads these: {', '.join(sorted(DATA_EXTENSIONS))}.")
 
     if df.empty and len(df.columns) == 0:
         raise ValueError("This file has no columns or rows - there is no data to profile.")
@@ -100,17 +112,24 @@ def _load_csv(path):
 
 
 def _open_workbook(path):
-    try:
-        return pd.ExcelFile(path)
-    except ImportError:
-        raise ValueError(
-            f"'{os.path.basename(path)}' is an old-style .xls file, which can't be read directly. Open it in Excel, "
-            "choose Save As, pick 'Excel Workbook (.xlsx)', and use that file instead."
-        )
+    if path.lower().endswith((".xls", ".xlsb")):
+        if not os.path.exists(path):
+            raise FileNotFoundError(2, "No such file", path)
+        calamine = need("python_calamine")
+        try:
+            return pd.ExcelFile(path, engine="calamine")
+        except calamine.CalamineError as e:
+            raise ValueError(f"'{os.path.basename(path)}' doesn't look like a valid Excel file. It may be damaged.") from e
+    return pd.ExcelFile(path, engine="openpyxl")
 
 
 def sheets_with_data(path):
-    """The names of a workbook's sheets, without the empty ones."""
+    """The names of a workbook's sheets, without the empty ones, or of the tables in a database."""
+    ext = os.path.splitext(path)[1].lower()
+    if ext in DATABASE_EXTENSIONS:
+        return database_tables(path)
+    if ext == ".ods":
+        return [name for name in ods_sheets(path) if len(read_ods(path, name).columns)]
     with _open_workbook(path) as workbook:
         return [
             name for name in workbook.sheet_names
@@ -118,36 +137,49 @@ def sheets_with_data(path):
         ]
 
 
-def _load_excel(path, sheet):
-    notes = {}
-    with _open_workbook(path) as workbook:
-        names = workbook.sheet_names
-        if sheet is None:
-            chosen = names[0]
-            if len(names) > 1:
-                notes["sheet_note"] = (
-                    f"This workbook has {len(names)} sheets. Only the first one, '{chosen}', was read. "
-                    f"Not read: {', '.join(names[1:])}. To use another one, add its name to the file name, "
-                    f"like {os.path.basename(path)}::{names[1]}"
-                )
-        else:
-            wanted = [n for n in names if n == sheet] or [n for n in names if n.strip().lower() == sheet.strip().lower()]
-            if not wanted:
-                raise ValueError(
-                    f"There is no sheet called '{sheet}' in {os.path.basename(path)}. Its sheets are: {', '.join(names)}."
-                )
-            chosen = wanted[0]
-        # dtype=object keeps text cells as text: by default pandas turns the code "01067" into 1067.
-        df = pd.read_excel(workbook, sheet_name=chosen, dtype=object).infer_objects()
-    return df, notes
+def _load_book(path, ext, sheet):
+    """One sheet of a workbook, or one table of a database."""
+    if ext in EXCEL_EXTENSIONS:
+        with _open_workbook(path) as workbook:
+            chosen, notes = _choose_sheet(path, workbook.sheet_names, sheet, "sheet")
+            # dtype=object keeps text cells as text: by default pandas turns the code "01067" into 1067.
+            return pd.read_excel(workbook, sheet_name=chosen, dtype=object).infer_objects(), notes
+    if ext == ".ods":
+        chosen, notes = _choose_sheet(path, ods_sheets(path), sheet, "sheet")
+        return read_ods(path, chosen), notes
+    names = database_tables(path)
+    if not names:
+        raise ValueError(f"There are no tables in '{os.path.basename(path)}'.")
+    chosen, notes = _choose_sheet(path, names, sheet, "table")
+    return read_database(path, chosen), notes
+
+
+def _choose_sheet(path, names, wanted, kind):
+    """Returns (name of the sheet, notes)."""
+    file = os.path.basename(path)
+    if wanted is not None:
+        found = [n for n in names if n == wanted] or [n for n in names if n.strip().lower() == wanted.strip().lower()]
+        if not found:
+            raise ValueError(f"There is no {kind} called '{wanted}' in {file}. Its {kind}s are: {', '.join(names)}.")
+        return found[0], {}
+    if len(names) == 1:
+        return names[0], {}
+    return names[0], {"sheet_note": (
+        f"This {'database' if kind == 'table' else 'workbook'} has {len(names)} {kind}s. Only the first one, '{names[0]}', was read. "
+        f"Not read: {', '.join(names[1:])}. To use another one, add its name to the file name, like {file}::{names[1]}"
+    )}
 
 
 def _load_json(path):
+    """A list of records, or a bigger document with such a list in it, as web services send it."""
+    with open(path, encoding="utf-8-sig") as f:
+        document = json.load(f)  # raises its own clear error if the file isn't valid JSON at all
+    records, place = find_records(document) if isinstance(document, dict) else ([], "")
+    if records:
+        return flatten(records), {"records_note": f"The records were found under '{place}'. What stands around them was left out."}
     try:
         df = pd.read_json(path, dtype=False)
     except ValueError as e:
-        with open(path, encoding="utf-8-sig") as f:
-            json.load(f)  # raises its own clear error if the file isn't valid JSON at all
         raise ValueError(
             "This JSON file isn't laid out as a table. PandexAI needs a list of records, "
             'like [{"name": "A", "price": 1}, {"name": "B", "price": 2}].'
@@ -158,18 +190,40 @@ def _load_json(path):
             df[col] = df[col].dt.tz_localize(None)
         elif df[col].map(lambda v: isinstance(v, (list, dict))).any():
             df[col] = df[col].map(lambda v: json.dumps(v, ensure_ascii=False) if isinstance(v, (list, dict)) else v)
-    return df
+    return df, {}
+
+
+def _load_lines(path):
+    """One record per line, the way many programs write logs and exports."""
+    with open(path, encoding="utf-8-sig") as f:
+        records = [json.loads(line) for line in f if line.strip()]
+    if not all(isinstance(record, dict) for record in records):
+        raise ValueError("Every line of this file has to be one record, like {\"name\": \"A\", \"price\": 1}.")
+    return flatten(records)
+
+
+def _load_statistics(path):
+    """Files from Stata and SAS."""
+    df = pd.read_stata(path) if path.lower().endswith(".dta") else pd.read_sas(path, encoding="utf-8")
+    return df.astype({c: object for c in df.columns if isinstance(df[c].dtype, pd.CategoricalDtype)})
+
+
+TEXT_EXTENSIONS = (".csv", ".tsv", ".tab", ".txt")
+READERS = {
+    ".jsonl": _load_lines, ".ndjson": _load_lines, ".xml": read_xml, ".parquet": read_parquet, ".dta": _load_statistics,
+    ".sas7bdat": _load_statistics,
+}
 
 
 def source_row_numbers(path, row_count):
     """The row number of every loaded row in the original file, as Excel shows it
     (the header is row 1). Blank and skipped lines still take up a row there. For
-    JSON it is simply the position of the record."""
+    files that Excel doesn't open it is simply the position of the record."""
     path = split_sheet(path)[0]
     ext = os.path.splitext(path)[1].lower()
-    if ext == ".json":
+    if ext not in (*TEXT_EXTENSIONS, *EXCEL_EXTENSIONS, ".ods"):
         return list(range(1, row_count + 1))
-    if ext == ".csv":
+    if ext in TEXT_EXTENSIONS:
         encoding = _find_encoding(path)
         with open(path, encoding=encoding, newline="") as f:
             reader = csv.reader(f, delimiter=_find_separator(path, encoding))

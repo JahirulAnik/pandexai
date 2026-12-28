@@ -11,7 +11,19 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# What only some people need. The app installs each of them when it is used for the first time (extras.py).
+claude = ["anthropic>=2,<3"]
+sql = ["duckdb>=1.1"]
+old-excel = ["python-calamine>=0.2"]
+postgresql = ["psycopg[binary]>=3.1"]
+mysql = ["PyMySQL>=1.1"]
+sqlserver = ["mssql-python>=1"]
+snowflake = ["snowflake-connector-python>=3.12"]
+odbc = ["pyodbc>=5"]
 dev = [
+  "anthropic>=2,<3",
+  "duckdb>=1.1",
+  "python-calamine>=0.2",
   "pytest>=8",
   "ruff>=0.5",
 ]

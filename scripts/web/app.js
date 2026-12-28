@@ -1,9 +1,10 @@
 "use strict";
+/* global explain, createChat, createSources, createWorksheets, createPrepare, BOOK, READABLE */
 // The app's window. It shows what the server on this computer knows and asks it to do things.
 // Everything from files is added as text, never as HTML.
 (() => {
   const page = selector => document.querySelector(selector);
-  const app = { files: [], dashboards: [], settings: {}, team: { links: [] }, rules: [], folder: "", version: "" };
+  const app = { files: [], dashboards: [], settings: {}, team: { links: [] }, rules: [], ai: { kind: null, claude_models: [] }, sources: {}, connections: [], engines: {}, stamp: 0, folder: "", version: "" };
   const previews = new Map(), reports = new Map();
   let work = { file: null, tool: null, draft: null, trouble: null };
   let busy = null, shown = null;
@@ -16,6 +17,7 @@
     combine: "M4 3.500V6c0 2.750 6 2.750 6 6.250v4M16 3.500V6c0 2.750-6 2.750-6 6.250M7.250 13.500 10 16.250l2.750-2.750",
     look: "M9 3.250a5.750 5.750 0 1 0 0 11.500 5.750 5.750 0 0 0 0-11.500zM13.200 13.200l3.800 3.800", analyze: "M3.250 3.250v13.500h13.500M6.250 12.500l3.250-3.750 2.750 2.250 4-5.250",
     check: "M3.250 5.500 4.500 6.750 6.750 4.250M3.250 13 4.500 14.250l2.250-2.500M10 5.500h6.750M10 13h6.750", compare: "M10 3v14M3.500 6h4M3.500 10h4M3.500 14H6M12.500 6h4M12.500 10H15M12.500 14h4",
+    calculate: "M4.750 2.750h10.500v14.500H4.750zM7.250 5.500h5.500v2.750h-5.500zM7.500 11.250v.1M10 11.250v.1M12.500 11.250v.1M7.500 14.250v.1M10 14.250v.1M12.500 14.250v.1",
     problems: "M5 17.250V3.250M5 4h9.750l-2 3.500 2 3.500H5", dashboard: "M3.250 3.250h5.500v7.500h-5.500zM11.250 3.250h5.500v4h-5.500zM11.250 9.750h5.500v7h-5.500zM3.250 13.250h5.500v3.500h-5.500z",
     team: "M7.500 9.250a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2.500 16.500c.3-3 2.300-4.500 5-4.500s4.700 1.500 5 4.500M13 3.600a3 3 0 0 1 0 5.400M14.500 12.300c1.800.6 2.900 2 3 4.200",
     reports: "M4.250 2.750h11.500v14.500l-2.300-1.400-1.150 1.400L10 15.850l-2.300 1.400-1.150-1.400-2.300 1.400zM7 6.500h6M7 9.500h6M7 12.500h3.500",
@@ -24,8 +26,15 @@
     close: "M5 5l10 10M15 5 5 15", bin: "M3.750 5.500h12.500M8 5.500V3.250h4V5.500M5.250 5.500 6 16.750h8l.750-11.250M8.500 8.500v5.250M11.500 8.500v5.250",
     warn: "M10 3.250 17.500 16.250h-15zM10 8v4M10 14.200v.1", bad: "M10 3.250 17.500 16.250h-15zM10 8v4M10 14.200v.1", info: "M10 2.750a7.250 7.250 0 1 0 0 14.500 7.250 7.250 0 0 0 0-14.500zM10 9v4.500M10 6.500v.1",
     good: "M4 10.500l4 4 8-9", lock: "M5 9h10v7.500H5zM7 9V6.500a3 3 0 0 1 6 0V9", window: "M8 4.500H4.250v11.250H15.500V12M11 3.750h5.250V9M16 4l-7 7", print: "M6 7V3.250h8V7M6 14H3.250V7h13.500v7H14M6 11.500h8v5.250H6z",
+    ask: "M3.250 4.250h13.500v9.250H9.750L6.250 16.750V13.500h-3zM6.750 7.500h6.500M6.750 10.250h4", send: "M10 16V4.500M5.250 9.250 10 4.500l4.750 4.750", stop: "M6 6h8v8H6z",
     edit: "M12.500 4.250l3.250 3.250L7 16.250H3.750V13zM10.750 6 14 9.250",
     menu: "M3.500 6h13M3.500 10h13M3.500 14h13",
+    prepare: "M4 5.500h1M8 5.500h8.250M4 10h1M8 10h8.250M4 14.500h1M8 14.500h4.500M14.750 12.250v4.500M12.500 14.500h4.500",
+    sql: "M3.250 4.250h13.500v11.500H3.250zM6 7.750 8.250 10 6 12.250M10 12.250h4", run: "M6.500 4.500v11l9-5.500z",
+    web: "M10 2.750a7.250 7.250 0 1 0 0 14.500 7.250 7.250 0 0 0 0-14.500zM2.750 10h14.500M10 2.750c2.250 2 3.250 4.500 3.250 7.250S12.250 15.250 10 17.250C7.750 15.250 6.750 12.750 6.750 10S7.750 4.750 10 2.750z",
+    cloud: "M6 15.250a3.500 3.500 0 0 1-.450-6.970 4.750 4.750 0 0 1 9.200-.750A3.880 3.880 0 0 1 14 15.250z", paste: "M7.250 4.250H4.750v13h10.500v-13h-2.500M7.250 2.750h5.500v3h-5.500zM7.500 9.250h5M7.500 12.250h5",
+    database: "M3.750 5.250c0-1.400 2.800-2.500 6.250-2.500s6.250 1.100 6.250 2.500S13.450 7.750 10 7.750s-6.250-1.100-6.250-2.500zM3.750 5.250v9.500c0 1.400 2.800 2.500 6.250 2.500s6.250-1.100 6.250-2.500v-9.500M3.750 10c0 1.400 2.800 2.500 6.250 2.500s6.250-1.100 6.250-2.500",
+    snow: "M10 2.500v15M3.500 6.250l13 7.500M16.500 6.250l-13 7.500M7.750 3.750 10 6l2.250-2.250M7.750 16.250 10 14l2.250 2.250M3.600 9.100l3.050-.850-.800-3.050M16.400 10.900l-3.050.850.800 3.050M14.150 5.200l-.800 3.050 3.050.850M5.850 14.800l.800-3.050-3.050-.850",
   };
 
   function icon(name) {
@@ -127,11 +136,12 @@
 
   const split = id => { const at = id.lastIndexOf("::"); return at > 0 && !app.files.some(f => f.id === id) ? [id.slice(0, at), id.slice(at + 2)] : [id, null]; };
   const fileOf = id => app.files.find(f => f.id === split(id)[0]);
-  const STEP_NAMES = { cleaned: "clean version", gathered: "combined" };
-  const steps = file => file.steps.map(step => STEP_NAMES[step]).join(", ");
+  const STEP_NAMES = { cleaned: "clean version", gathered: "combined", prepared: "prepared" };
+  const AGAIN = { cleaned: "cleaned again", gathered: "combined again", prepared: "prepared again" };
+  const steps = file => file.steps.map((step, i) => (file.steps[i - 1] === step ? AGAIN : STEP_NAMES)[step]).join(", ");
   function label(id) {
     const file = fileOf(id), sheet = split(id)[1];
-    if (!file) return split(id)[0].replace(/^(.+)_(cleaned|gathered)_results\/.*$/, (_all, name, step) => `${name}, ${STEP_NAMES[step]}`);
+    if (!file) return split(id)[0].replace(/^(.+)_(cleaned|gathered|prepared)_results\/.*$/, (_all, name, step) => `${name}, ${STEP_NAMES[step]}`);
     return (file.steps.length ? `${file.name}, ${steps(file)}` : file.name) + (sheet && sheet !== "*" ? `, ${sheet}` : "");
   }
   const capital = text => text.charAt(0).toUpperCase() + text.slice(1);
@@ -174,7 +184,7 @@
     if (undo) tell(`${last} is replaced.`, "Undo", attempt(async () => { await call("/api/undo", { undo }); await refresh(); draw(); }));
   }
 
-  const chooser = h("input", { type: "file", multiple: true, accept: ".csv,.xlsx,.xls,.json", onchange: event => { addFiles([...event.target.files]); event.target.value = ""; } });
+  const chooser = h("input", { type: "file", multiple: true, accept: READABLE, onchange: event => { addFiles([...event.target.files]); event.target.value = ""; } });
   const chooseFiles = () => chooser.click();
   const openFile = (file, folder = false) => attempt(() => call("/api/open", { file, folder }))();
 
@@ -199,24 +209,27 @@
   }
 
   function drawSide() {
-    const { name, value } = where(), current = (kind, id) => name === kind && (id === undefined || split(value)[0] === id) ? "page" : null;
+    const { name, value } = where(), current = (kind, id) => (name === kind || name === "prepare" && kind === "file") && (id === undefined || split(value)[0] === id) ? "page" : null;
     const originals = app.files.filter(f => !f.steps.length), placed = new Set();
     const entry = (kind, id, sign, text, meta, extra = "") => h("button", { type: "button", class: `entry ${extra}`, "aria-current": current(kind, id), title: text, onclick: () => go(kind, id ?? null) },
       sign && icon(sign), h("span", { class: "name" }, text), meta);
     const files = originals.flatMap(file => {
       const base = stem(file.name), children = app.files.filter(f => f.steps.length && !placed.has(f.id) && (f.name === base || f.name.startsWith(`${base}_`) && !originals.some(o => o !== file && f.name.startsWith(stem(o.name)) && stem(o.name).length > base.length)));
       children.forEach(f => placed.add(f.id));
-      return [entry("file", file.id, /\.xlsx?$/i.test(file.id) ? "sheet" : "file", file.name), ...children.map(f => entry("file", f.id, null, capital(f.name === base ? steps(f) : `${f.name.slice(base.length + 1)}, ${steps(f)}`), null, "child"))];
+      return [entry("file", file.id, sources.signOf(file.id) ?? (BOOK.test(file.id) ? "sheet" : "file"), file.name), ...children.map(f => entry("file", f.id, null, capital(f.name === base ? steps(f) : `${f.name.slice(base.length + 1)}, ${steps(f)}`), null, "child"))];
     });
-    files.push(...app.files.filter(f => f.steps.length && !placed.has(f.id)).map(f => entry("file", f.id, "sheet", label(f.id))));
+    const alone = app.files.filter(f => f.steps.length && !placed.has(f.id)); // their original isn't here any more
+    for (const name of new Set(alone.map(f => f.name)))
+      alone.filter(f => f.name === name).forEach((f, i) => files.push(i ? entry("file", f.id, null, capital(steps(f)), null, "child") : entry("file", f.id, "sheet", label(f.id))));
     const { scrollTop } = page(".side");
     page(".side").replaceChildren(
       h("button", { type: "button", class: "brand", onclick: () => go("home") }, h("img", { src: "/icon.svg", alt: "" }), "PandexAI"),
       h("button", { type: "button", class: "add menu", "aria-label": "Menu", onclick: () => page(".side").classList.toggle("open") }, icon("menu")),
-      h("section", {}, h("h2", {}, "Files", h("button", { type: "button", class: "add", "aria-label": "Add files", title: "Add files", onclick: chooseFiles }, icon("plus"))),
-        files.length ? files : h("p", { class: "empty" }, "CSV, Excel and JSON files appear here.")),
+      h("section", {}, h("button", { type: "button", class: "entry ask", "aria-expanded": String(chat.isOpen()), title: "Ask or say what you want (Ctrl K)", onclick: () => { page(".side").classList.remove("open"); chat.toggle(); } }, icon("ask"), h("span", { class: "name" }, "Ask"))),
+      h("section", {}, h("h2", {}, "Files", h("button", { type: "button", class: "add", "aria-label": "Add data", "aria-current": current("add"), title: "Add data", onclick: () => go("add") }, icon("plus"))),
+        files.length ? files : h("p", { class: "empty" }, "Your lists and tables appear here.")),
       h("section", {}, h("h2", {}, "Dashboards"), app.dashboards.length ? app.dashboards.map(d => entry("dashboard", d.id, "dashboard", d.title, d.shared && app.team.on ? h("span", { class: "meta live", title: "Your team can open it" }, "Shared") : null)) : h("p", { class: "empty" }, "Pick a file and choose “Dashboard”.")),
-      h("section", { class: "rest" }, entry("reports", undefined, "reports", "Reports"), entry("team", undefined, "team", "Team", app.team.on ? h("span", { class: "meta live" }, "On") : null), entry("settings", undefined, "settings", "Settings")));
+      h("section", { class: "rest" }, entry("sql", undefined, "sql", "SQL"), entry("reports", undefined, "reports", "Reports"), entry("team", undefined, "team", "Team", app.team.on ? h("span", { class: "meta live" }, "On") : null), entry("settings", undefined, "settings", "Settings")));
     page(".side").scrollTop = scrollTop;
   }
 
@@ -225,8 +238,10 @@
   const TOOLS = {
     clean: { sign: "clean", name: "Clean", what: "Remove copies, fill blanks, fix dates and spelling", doing: "Cleaning", form: cleanForm },
     gather: { sign: "combine", name: "Combine", what: "Put several files together into one table", doing: "Combining", form: gatherForm },
+    prepare: { sign: "prepare", name: "Prepare", what: "Rename, split, calculate and reshape columns, step by step", open: () => go("prepare", work.file) },
     profile: { sign: "look", name: "Quick look", what: "See what each column holds and what is missing", doing: "Looking at", group: true },
     analyze: { sign: "analyze", name: "Analyze", what: "Find trends, connections and unusual values", doing: "Analyzing" },
+    calculate: { sign: "calculate", name: "Calculate", what: "Get one number or a ranking, like your ten best customers", doing: "Calculating", form: calculateForm },
     compare: { sign: "compare", name: "Compare", what: "See what changed between two files or two months", doing: "Comparing", form: compareForm },
     validate: { sign: "check", name: "Check", what: "Test the data against your own rules", doing: "Checking", group: true, form: checkForm },
     anomalies: { sign: "problems", name: "Find problems", what: "Find what doesn't fit, like unknown customers", doing: "Searching", form: problemForm },
@@ -237,11 +252,11 @@
     const file = fileOf(id);
     if (!file) return go("home");
     if (work.file !== id) work = { file: id, tool: null, draft: null, trouble: null };
-    const meta = h("p", {}, `${size(file.size)}, changed ${when(file.changed)}`), sheet = h("section", { class: "sheet", "aria-label": "The first rows" }, skeleton());
+    const meta = h("p", {}, `${size(file.size)}, changed ${when(file.changed)}`), from = sources.origin(split(id)[0]), sheet = h("section", { class: "sheet", "aria-label": "The first rows" }, skeleton());
     page("main").replaceChildren(h("div", { class: "view" },
       h("header", { class: "head" }, h("div", {}, h("h1", {}, label(split(id)[0])), meta),
         h("div", { class: "actions" }, button("Open", () => openFile(file.id), "quiet", "window"), button("Show in folder", () => openFile(file.id, true), "quiet", "folder"), file.steps.length ? null : button("Remove", () => removeFile(file.id), "quiet", "bin"))),
-      h("div", { class: "work" }, sheet, h("aside", { class: "tools" }))));
+      from, h("div", { class: "work" }, sheet, h("aside", { class: "tools" }))));
     drawTools();
     try {
       const data = await preview(id);
@@ -249,6 +264,7 @@
       meta.textContent = `${amount(data.row_count, "row")}, ${amount(data.column_count, "column")}, ${size(file.size)}, changed ${when(file.changed)}`;
       columnsOf.known.set(`${id}|${file.changed}`, data.columns);
       sheet.replaceChildren(...paper(data, id));
+      chat.moved();
       if (work.tool && !busy) drawTools();
     } catch (e) {
       if (!(e instanceof Refused)) throw e;
@@ -292,7 +308,7 @@
     if (at >= 0) queueMicrotask(() => controls()[at]?.focus({ preventScroll: true }));
     box.classList.toggle("choice", !busy && !work.tool);
     if (busy) return box.replaceChildren(waiting());
-    if (!work.tool) return box.replaceChildren(h("h2", {}, "What do you want to do?"), ...Object.entries(TOOLS).map(([id, tool]) =>
+    if (!work.tool) return box.replaceChildren(h("h2", {}, "What do you want to do?"), chat.isOpen() ? "" : askLine(), ...Object.entries(TOOLS).map(([id, tool]) =>
       h("button", { type: "button", class: `tool${tool.group ? " group" : ""}`, onclick: () => pick(id) }, icon(tool.sign), h("b", {}, tool.name), h("span", {}, tool.what), icon("next"))),
       ...(work.trouble ? [trouble(work.trouble)] : []));
     const tool = TOOLS[work.tool], form = tool.form();
@@ -301,9 +317,16 @@
       form.fields, work.trouble && trouble(work.trouble), h("button", { class: "button main", disabled: form.ready === false }, form.button)));
   }
 
+  // The short way into the chat, right where people look for what they can do.
+  function askLine() {
+    const box = h("input", { type: "text", maxlength: 6000, "aria-label": "Say what you want", placeholder: "Say it in your own words" });
+    return h("form", { class: "askline", onsubmit: event => { event.preventDefault(); if (box.value.trim()) chat.say(box.value); else chat.open(); } }, icon("ask"), box, h("button", { class: "iconly", "aria-label": "Ask" }, icon("send")));
+  }
+
   const trouble = text => h("div", { class: "trouble", role: "alert" }, icon("bad"), h("p", {}, text));
 
   function pick(tool, file = work.file) {
+    if (TOOLS[tool]?.open) return TOOLS[tool].open();
     work = { file, tool, draft: {}, trouble: null };
     if (tool && !TOOLS[tool].form) { work.tool = null; return start(tool, [file], {}); }
     drawTools();
@@ -389,14 +412,14 @@
 
   function gatherForm() {
     const draft = work.draft, picks = filePicks(draft), mine = columnsOf(work.file), one = draft.with.length === 1 ? draft.with[0] : null, theirs = one && draft.choose ? columnsOf(one) : [];
-    const isBook = /\.xlsx?$/i.test(split(work.file)[0]), whole = isBook && !split(work.file)[1];
+    const isBook = BOOK.test(split(work.file)[0]), whole = isBook && !split(work.file)[1];
     if (draft.choose) { draft.left ??= mine[0]?.name; if (one !== draft.for) Object.assign(draft, { for: one, right: null }); draft.right ??= (theirs.find(c => c.name === draft.left) || theirs[0])?.name; }
     return {
       about: "Files that belong together are matched by a column, such as the customer. Files with the same columns are put under each other.", ready: draft.with.length > 0 || whole,
       button: draft.with.length ? `Combine ${draft.with.length + 1} files` : whole ? "Combine its sheets" : "Choose a file above", files: () => draft.with.length ? [work.file, ...draft.with] : [`${work.file}::*`],
       fields: [
         picks.length ? h("fieldset", {}, h("legend", {}, `Combine ${label(work.file)} with`), picks) : h("p", { class: "hint" }, whole ? "There is no other file here. The sheets of this workbook can be combined." : "There is no other file here yet. Add the second one first."),
-        picks.length ? null : button("Add a file", chooseFiles, "", "plus"),
+        picks.length ? null : button("Add data", () => go("add"), "", "plus"),
         one ? field("Match them by", select("", [["", "The column PandexAI finds"], ["choose", "Columns I choose"]], draft.choose ? "choose" : "", value => change({ choose: value === "choose" }))) : null,
         one && draft.choose ? h("div", { class: "form" }, field(`In ${label(work.file)}`, select("", mine.map(c => [c.name, c.name]), draft.left, left => change({ left, right: theirs.find(c => c.name === left)?.name ?? draft.right }))), field(`In ${label(one)}`, select("", theirs.map(c => [c.name, c.name]), draft.right, right => change({ right })))) : null,
       ],
@@ -437,24 +460,65 @@
     date: ["is a date", 0, c => `${c} is a date`], number: ["is a number", 0, c => `${c} is a number`], email: ["is an email address", 0, c => `${c} is an email`],
   };
   const written = name => /^[\w]+$/.test(name) ? name : `"${name}"`;
+  const asValue = text => /^[\w.-]+$/.test(text) ? text : `"${text.replaceAll('"', "")}"`;
+  const CONDITIONS = {
+    is: ["is", 1, (c, a) => `${c} = ${asValue(a)}`], isnt: ["is not", 1, (c, a) => `${c} != ${asValue(a)}`], among: ["is one of", 1, (c, a) => `${c} in ${a}`], contains: ["contains", 1, (c, a) => `${c} contains ${a}`],
+    least: ["is at least", 1, (c, a) => `${c} >= ${a}`], most: ["is at most", 1, (c, a) => `${c} <= ${a}`], between: ["is between", 2, (c, a, b) => `${c} between ${a} and ${b}`],
+    blank: ["is blank", 0, c => `${c} is blank`], filled: ["is filled in", 0, c => `${c} is not blank`],
+  };
+
+  // Rules and conditions are put together the same way: a column, what has to be true, and a value.
+  const listed = (noun, texts, without) => texts.map((text, i) => h("div", { class: "pair rule" }, h("span", {}, text), h("button", { type: "button", class: "iconly", "aria-label": `Remove the ${noun} ${text}`, onclick: () => change(without(texts.filter((_, j) => j !== i))) }, icon("close"))));
+  function adder(tests, columns, noun, usual, include) {
+    const { add } = work.draft, names = columns.map(c => [c.name, c.name]), test = add && tests[add.test], set = changes => change({ add: { ...add, ...changes } });
+    if (!add) return names.length ? button(`Add a ${noun}`, () => change({ add: { column: names[0][0], test: usual } }), "quiet", "plus") : null;
+    const complete = test[1] === 0 || test[1] === "column" && add.other || add.a && (test[1] === 1 || add.b);
+    const hint = columns.find(c => c.name === add.column)?.kind === "date" ? "2025-03" : "0";
+    const input = (key, text, example) => h("input", { type: "text", "aria-label": text, placeholder: example, value: add[key] || "", onchange: event => set({ [key]: event.target.value.trim() }) });
+    const save = () => change({ ...include(test[2](written(add.column), test[1] === "column" ? written(add.other) : add.a, add.b)), add: null });
+    return h("div", { class: "pair rule" }, h("div", {}, select("Column", names, add.column, column => set({ column })), select("Has to be", Object.entries(tests).map(([id, [text]]) => [id, text]), add.test, id => set({ test: id })),
+      test[1] === 1 ? input("a", "Value", add.test === "among" ? "open, shipped, closed" : ["is", "isnt", "contains"].includes(add.test) ? "" : hint) : test[1] === 2 ? h("div", { class: "two" }, input("a", "From", hint), input("b", "To", hint === "0" ? "100" : "2025-06")) : test[1] === "column" ? select("Other column", [["", "Choose a column"], ...names.filter(([n]) => n !== add.column)], add.other || "", other => set({ other })) : null,
+      h("button", { type: "button", class: "button", disabled: !complete, onclick: save }, `Add this ${noun}`)), h("button", { type: "button", class: "iconly", "aria-label": `Don't add a ${noun}`, onclick: () => change({ add: null }) }, icon("close")));
+  }
+
+  function calculateForm() {
+    const draft = work.draft, columns = columnsOf(work.file), numbers = columns.filter(c => c.kind === "number"), kind = draft.kind ?? (numbers.length ? "total" : "rows"), isList = kind === "list";
+    draft.only ??= [];
+    const usable = kind === "different" ? columns : numbers, name = usable.find(c => c.name === draft.column)?.name ?? usable[0]?.name, dated = columns.some(c => c.kind === "date");
+    const what = kind === "rows" ? "number of rows" : `${kind === "different" ? "number of different" : kind} ${written(name || "")}`;
+    const kinds = [["rows", "The number of rows"], ...(numbers.length ? [["total", "The total"], ["average", "The average"], ["highest", "The highest value"], ["lowest", "The lowest value"]] : []), ["different", "How many different ones"], ["list", "The rows themselves"]];
+    return {
+      about: "Exactly calculated from every row that you want to include.", button: "Calculate", files: () => [work.file], ready: columns.length > 0 && !draft.add,
+      fields: [
+        field("What do you want to know", select("", kinds, kind, chosen => change({ kind: chosen }))),
+        isList || kind === "rows" ? null : field("Of which column", select("", usable.map(c => [c.name, c.name]), name, column => change({ column }))),
+        isList ? field("Order them by", select("", [["", "As in the file"], ...columns.map(c => [c.name, `${c.name}, highest first`])], draft.sort || "", sort => change({ sort })))
+          : field("For each", select("", [["", "Everything together"], ...(dated ? PERIODS.slice(1).reverse().map(([id, text]) => [`time:${id}`, text.slice(0, -1)]) : []), ...columns.map(c => [`column:${c.name}`, c.name])], draft.by || "", by => change({ by }))),
+        !isList && draft.by?.startsWith("column:") ? field("Show", select("", [["", "All of them"], ["top", "The 10 highest"], ["bottom", "The 10 lowest"]], draft.show || "", show => change({ show }))) : null,
+        h("fieldset", {}, h("legend", {}, "Only rows where"), draft.only.length ? listed("condition", draft.only, only => ({ only })) : null, draft.only.length || draft.add ? null : h("p", { class: "hint" }, "All rows are used."), adder(CONDITIONS, columns, "condition", "is", text => ({ only: [...draft.only, text] }))),
+        h("label", { class: "pick" }, h("input", { type: "checkbox", checked: Boolean(draft.save), onchange: event => change({ save: event.target.checked }) }), h("span", {}, "Also save it as an Excel file")),
+      ],
+      read: () => {
+        const by = draft.by ? draft.by.startsWith("time:") ? draft.by.slice(5) : written(draft.by.slice(7)) : null;
+        const title = isList ? "Rows" : by ? `${what} by ${by}` : what;
+        return {
+          ...(isList ? { rows: true, sort: draft.sort ? written(draft.sort) : null } : { what: [what], by: by ? [by] : [], ...(draft.show && draft.by?.startsWith("column:") ? { [draft.show]: 10 } : {}) }),
+          only: draft.only, save: draft.save ? capital(title.replaceAll('"', "")) : null,
+        };
+      },
+    };
+  }
 
   function checkForm() {
     const draft = work.draft, columns = columnsOf(work.file);
     draft.rules ??= [...app.rules];
-    const names = columns.map(c => [c.name, c.name]), add = draft.add, test = add && TESTS[add.test], set = changes => change({ add: { ...add, ...changes } });
-    const complete = add && (test[1] === 0 || test[1] === "column" && add.other || add.a && (test[1] === 1 || add.b));
-    const input = (key, text, hint = "") => h("input", { type: "text", "aria-label": text, placeholder: hint, value: add[key] || "", onchange: event => set({ [key]: event.target.value.trim() }) });
-    const save = () => change({ rules: [...draft.rules, test[2](written(add.column), test[1] === "column" ? written(add.other) : add.a, add.b)], add: null });
     return {
-      about: draft.rules.length ? "Every row that breaks a rule ends up in a list, with the reason." : "Without rules of your own, PandexAI checks what is usual for columns with these names.", files: () => [work.file], ready: !add,
+      about: draft.rules.length ? "Every row that breaks a rule ends up in a list, with the reason." : "Without rules of your own, PandexAI checks what is usual for columns with these names.", files: () => [work.file], ready: !draft.add,
       button: draft.rules.length ? `Check ${amount(draft.rules.length, "rule")}` : "Check the usual things",
       fields: [
-        draft.rules.length ? h("fieldset", {}, h("legend", {}, "Your rules"), draft.rules.map((rule, i) => h("div", { class: "pair rule" }, h("span", {}, rule), h("button", { type: "button", class: "iconly", "aria-label": `Remove the rule ${rule}`, onclick: () => change({ rules: draft.rules.filter((_, j) => j !== i) }) }, icon("close")))),
+        draft.rules.length ? h("fieldset", {}, h("legend", {}, "Your rules"), listed("rule", draft.rules, rules => ({ rules })),
           h("p", { class: "hint" }, "They are kept for the next time, for every file in this folder.")) : null,
-        add ? h("div", { class: "pair rule" }, h("div", {}, select("Column", names, add.column, column => set({ column })), select("Has to be", Object.entries(TESTS).map(([id, [text]]) => [id, text]), add.test, id => set({ test: id })),
-          test[1] === 1 ? input("a", "Value", add.test === "among" ? "open, shipped, closed" : "0") : test[1] === 2 ? h("div", { class: "two" }, input("a", "From", "0"), input("b", "To", "100")) : test[1] === "column" ? select("Other column", [["", "Choose a column"], ...names.filter(([n]) => n !== add.column)], add.other || "", other => set({ other })) : null,
-          h("button", { type: "button", class: "button", disabled: !complete, onclick: save }, "Add this rule")), h("button", { type: "button", class: "iconly", "aria-label": "Don't add a rule", onclick: () => change({ add: null }) }, icon("close")))
-          : names.length ? button("Add a rule", () => change({ add: { column: names[0][0], test: "required" } }), "quiet", "plus") : null,
+        adder(TESTS, columns, "rule", "required", rule => ({ rules: [...draft.rules, rule] })),
       ],
       read: () => ({ rules: draft.rules }),
     };
@@ -484,7 +548,7 @@
 
   async function loadReports() {
     if (!loadReports.done) { for (const entry of await call("/api/reports")) reports.set(entry.id, entry); loadReports.done = true; }
-    return [...reports.values()].sort((a, b) => b.made - a.made);
+    return [...reports.values()].filter(entry => !entry.aside).sort((a, b) => b.made - a.made);
   }
 
   function cell(value) {
@@ -502,7 +566,7 @@
   }
 
   async function drawReport(id) {
-    if (!reports.has(id)) await loadReports();
+    if (!reports.has(id)) { const old = await call(`/api/report?id=${encodeURIComponent(id)}`); if (old) reports.set(id, old); }
     const entry = reports.get(id);
     if (shown !== `report|${id}`) return;
     if (!entry) return go("reports");
@@ -637,6 +701,8 @@
         field("Name", h("input", { type: "text", maxlength: 80, value: settings.company, onchange: event => save({ company: event.target.value }) })),
         h("div", { class: "field" }, h("span", {}, "Color"), h("div", { class: "color" }, h("input", { type: "color", "aria-label": "Company color", value: settings.color || "#0c7a74", onchange: event => save({ color: event.target.value }) }), settings.color ? [h("span", {}, settings.color), link("Use the usual one", () => save({ color: null }))] : h("span", { class: "hint" }, "Not chosen yet"))),
         h("div", { class: "field" }, h("span", {}, "Logo"), h("div", { class: "logo" }, settings.logo ? h("img", { src: settings.logo, alt: "Your logo" }) : null, button(settings.logo ? "Change" : "Choose a picture", () => picture.click()), settings.logo ? link("Remove", () => save({ logo: null })) : null)))),
+      h("section", { class: "group" }, h("h2", {}, "The AI in the chat"), h("p", { class: "hint" }, app.ai.kind === "claude" ? `${app.ai.name}, with your own key that ends in ${app.ai.key_end}.` : app.ai.kind ? `${app.ai.name}, on this computer. Nothing is sent anywhere.` : "Not chosen yet. Everything else works without an AI."),
+        h("div", { class: "form" }, h("div", {}, button(app.ai.kind ? "Change" : "Choose an AI", chat.setUp, "", "ask")))),
       h("section", { class: "group" }, h("h2", {}, "This app"), h("div", { class: "form" },
         field("Light or dark", select("", [["", "Like the computer"], ["light", "Light"], ["dark", "Dark"]], theme, value => { setTheme(value); })),
         h("div", { class: "field" }, h("span", {}, "Your folder"), h("p", { class: "hint" }, app.folder), h("div", {}, button("Open the folder", () => openFile(""), "", "folder"))),
@@ -671,9 +737,9 @@
   }
 
   function drawStart() {
-    page("main").replaceChildren(h("div", { class: "view" }, h("div", { class: "start" }, h("div", {}, h("h1", {}, "Add a list. Get clean numbers and a dashboard."), h("p", {}, "Drop a CSV, Excel or JSON file anywhere on this page. PandexAI shows you what is in it, puts it in order, and makes charts your whole team can use."),
-      h("div", { class: "ways" }, button("Choose files", chooseFiles, "main", "plus"), button("Try it with an example", attempt(async () => { const { id } = await call("/api/example", {}); await refresh(); go("file", id); }))),
-      h("div", { class: "safe" }, icon("lock"), h("span", {}, "Your files stay on this computer. Nothing is sent anywhere."))), scene())));
+    page("main").replaceChildren(h("div", { class: "view" }, h("div", { class: "start" }, h("div", {}, h("h1", {}, "Add a list. Get clean numbers and a dashboard."), h("p", {}, "Drop an Excel, CSV or other file anywhere on this page, or get the data from the web or a database. PandexAI shows you what is in it, puts it in order, and makes charts your whole team can use."),
+      h("div", { class: "ways" }, button("Choose files", chooseFiles, "main", "plus"), button("Web, database and more", () => go("add"), "", "database"), button("Try it with an example", attempt(async () => { const { id } = await call("/api/example", {}); await refresh(); go("file", id); }))),
+      h("div", { class: "safe" }, icon("lock"), h("span", {}, app.ai.kind === "claude" ? "Your files stay on this computer. Claude only sees what you ask about." : "Your files stay on this computer. Nothing is sent anywhere."))), scene())));
   }
 
   // ---------------------------------------------------------------- which view
@@ -684,21 +750,41 @@
       const first = app.files.find(f => !f.steps.length) || app.files[0];
       if (first) return location.replace(`#file=${encodeURIComponent(first.id)}`);
     }
-    const views = { home: drawStart, file: drawFile, report: drawReport, reports: drawReports, dashboard: drawDashboard, team: drawTeam, settings: drawSettings };
+    const views = { home: drawStart, add: sources.draw, sql: worksheets.draw, prepare: prepare.draw, file: drawFile, report: drawReport, reports: drawReports, dashboard: drawDashboard, team: drawTeam, settings: drawSettings };
     const isNew = shown !== `${name}|${value}`;
+    prepare.close();
     shown = `${name}|${value}`;
     if (name !== "team") drawTeam.draft = null;
     drawSide();
-    const titles = { file: () => label(value), report: () => "Report", reports: () => "Reports", team: () => "Team", settings: () => "Settings", dashboard: () => app.dashboards.find(d => d.id === value)?.title };
+    const titles = { add: () => "Add data", sql: () => "SQL", prepare: () => `Prepare ${label(value)}`, file: () => label(value), report: () => "Report", reports: () => "Reports", team: () => "Team", settings: () => "Settings", dashboard: () => app.dashboards.find(d => d.id === value)?.title };
     document.title = [titles[name]?.(), "PandexAI"].filter(Boolean).join(", ");
     attempt(async () => (views[name] || drawStart)(value))();
+    chat.moved();
     if (isNew) { page("main").scrollTop = 0; if (document.activeElement === document.body) page("main").focus({ preventScroll: true }); }
   }
+
+  const sources = createSources({
+    h, icon, button, link, field, select, call, attempt, tell, trouble, go, app, refresh, chooseFiles, when, amount, number, label, shown: () => shown,
+    redraw: () => { if (shown?.startsWith("file|")) draw(); }, openQuestion: (query, on) => worksheets.open(query, on),
+  });
+  const worksheets = createWorksheets({ h, icon, button, link, select, call, attempt, tell, trouble, choose: ask, go, app, refresh, when, amount, number, shown: () => shown });
+  const prepare = createPrepare({ h, icon, button, link, field, select, call, attempt, tell, trouble, choose: ask, go, app, refresh, amount, number, label, preview, conditions: CONDITIONS, shown: () => shown });
+  const chat = createChat({
+    h, icon, button, link, field, call, attempt, tell, trouble, go, where, label, app, refresh, columnsOf, known: reports, openQuestion: query => worksheets.open(query),
+    tools: { ...TOOLS, prepare: { ...TOOLS.prepare, doing: "Preparing" }, sql: { sign: "sql", name: "SQL", doing: "Asking" }, fetch: { sign: "refresh", name: "Fetched again", doing: "Fetching" } },
+    describe: entry => explain(entry, navigator.language), changed: () => { drawSide(); drawTools(); },
+  });
 
   try { const saved = localStorage.getItem("theme"); if (saved) document.documentElement.dataset.theme = saved; } catch { /* the system's setting is used */ }
   addEventListener("hashchange", draw);
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", greet);
-  setInterval(() => call("/api/ping", {}).catch(() => {}), 60000);
+  // Something may have been fetched by itself in the meantime.
+  setInterval(attempt(async () => {
+    const { stamp } = await call("/api/ping", {});
+    if (stamp === app.stamp) return;
+    await refresh();
+    if (where().name === "file" && !work.tool && !busy) draw();
+  }), 60000);
 
   // Files can change outside the app, for example in Excel. Coming back to it shows the new state.
   addEventListener("focus", attempt(async () => {
@@ -715,5 +801,5 @@
   addEventListener("dragover", event => { if (hasFiles(event)) event.preventDefault(); });
   addEventListener("drop", event => { if (!hasFiles(event)) return; event.preventDefault(); dragged = 0; page(".drop").hidden = true; addFiles([...event.dataTransfer.files]); });
 
-  refresh().then(draw, () => {});
+  refresh().then(() => { draw(); chat.start(); }, () => {});
 })();

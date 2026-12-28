@@ -67,7 +67,7 @@ def test_the_scripts_run_from_an_unpacked_plugin(plugin, python_exe, tmp_path):
 
     with ThreadPoolExecutor(4) as pool:
         for name, report in zip(COMMANDS, pool.map(run, COMMANDS)):
-            assert "ilename" in report["error"], (name, report)
+            assert "ilename" in report["error"] or f"Usage: python {name}.py" in report["error"], (name, report)
 
     (tmp_path / "titanic.csv").write_bytes((REAL_DATA_DIR / "titanic.csv").read_bytes())
     report = run("dashboard", "titanic.csv")

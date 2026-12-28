@@ -1,3 +1,4 @@
+import json
 import os
 import socket
 import socketserver
@@ -53,6 +54,21 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(data)
 
+    def send_lines(self, values):
+        """An answer that grows for a while: one JSON value per line, as soon as it is there."""
+        self.close_connection = True
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        try:
+            for value in values:
+                self.wfile.write(json.dumps(value).encode("utf-8") + b"\n")
+        except OSError:
+            pass  # the page was closed or loaded again
+
     def send_web(self, name, rules, status=200, headers=()):
         with open(os.path.join(WEB, name), "rb") as f:
             self.send(f.read(), TYPES[os.path.splitext(name)[1]], status, [("Content-Security-Policy", rules), *headers])
@@ -66,6 +82,15 @@ class Handler(BaseHTTPRequestHandler):
             if key == name:
                 return value
         return ""
+
+    def refuse(self):
+        """Says no to somebody who may not be here. A short message is read first: closing the
+        connection on it would make the answer get lost."""
+        self.close_connection = True
+        length = self.headers.get("Content-Length", "")
+        if length.isdecimal() and int(length) <= 100_000:
+            self.rfile.read(int(length))
+        self.send(json.dumps({"error": "Open PandexAI again."}), status=403)
 
     def body_length(self, limit):
         try:

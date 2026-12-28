@@ -8,7 +8,12 @@ import threading
 import time
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from app_ai import Connection
+from app_chat import Chat
 from app_http import DASHBOARD_RULES, PAGE_RULES, TYPES, WEB, Handler, Server
+from app_prepare import Prepare
+from app_sources import ENGINES, Sources, choose_folder
+from app_sql import Worksheets
 from app_team import TeamServer
 from app_workspace import Problem, Workspace
 
@@ -51,9 +56,13 @@ class AppHandler(Handler):
         dashboard = re.fullmatch(r"/dashboard/([0-9a-f]{12})", path)
         if dashboard:
             return self.answer(lambda: app.workspace.page(dashboard[1]), TYPES[".html"], [("Content-Security-Policy", DASHBOARD_RULES)])
-        action = {"/api/state": app.state, "/api/reports": app.workspace.reports}.get(path)
+        if path == "/api/chat":
+            return self.send_lines(app.chat.follow())
+        action = {"/api/state": app.state, "/api/reports": app.workspace.reports, "/api/ai": app.ai.status, "/api/sql": app.sql.all}.get(path)
         if path == "/api/preview":
             action = lambda: app.workspace.preview(query.get("file", ""))  # noqa: E731
+        if path == "/api/report":
+            action = lambda: app.workspace.report(query.get("id", ""))  # noqa: E731
         if action is None:
             return self.send(json.dumps({"error": "There is nothing here."}), status=404)
         self.answer(action)
@@ -61,8 +70,7 @@ class AppHandler(Handler):
     def do_PUT(self):
         """An added file. It is written straight to the disk, however big it is."""
         if not self.allowed():
-            self.close_connection = True
-            return self.send(json.dumps({"error": "Open PandexAI again."}), status=403)
+            return self.refuse()
         query = {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
 
         def add():
@@ -77,8 +85,7 @@ class AppHandler(Handler):
 
     def do_POST(self):
         if not self.allowed():
-            self.close_connection = True
-            return self.send(json.dumps({"error": "Open PandexAI again."}), status=403)
+            return self.refuse()
         action = self.server.app.actions.get(urlsplit(self.path).path)
 
         def act():
@@ -94,7 +101,7 @@ class AppHandler(Handler):
         try:
             result = action()
         except Problem as e:
-            result, status = {"error": str(e)}, 400
+            result, status = {"error": str(e), "way_out": getattr(e, "way_out", None)}, 400
         except (KeyError, TypeError, ValueError) as e:
             result, status = {"error": f"This didn't work ({type(e).__name__}: {e})."}, 400
         except PermissionError as e:
@@ -118,8 +125,12 @@ class App:
         # Two folders can be open at the same time, and cookies don't know about ports.
         self.cookie_name = f"pandexai_{self.port}"
         self.team = TeamServer(self.workspace)
+        self.ai = Connection()
+        self.sources = Sources(self.workspace)
+        self.sql, self.prepare = Worksheets(self.workspace, self.sources), Prepare(self.workspace)
+        self.chat = Chat(self.workspace, self.ai, self.sources, self.sql, self.prepare)
         self.idle = 0
-        workspace, team = self.workspace, self.team
+        workspace, team, ai, chat, sources, sql, prepare = self.workspace, self.team, self.ai, self.chat, self.sources, self.sql, self.prepare
         self.actions = {
             "/api/run": lambda m: workspace.run(m["command"], m["files"], m.get("options"), m.get("run")),
             "/api/stop": lambda m: workspace.stop(m["run"]),
@@ -135,6 +146,40 @@ class App:
             "/api/dashboard/remove": lambda m: workspace.remove_dashboard(m["id"]),
             "/api/settings": lambda m: workspace.save_settings(m),
             "/api/team": lambda m: team.change(m),
+            "/api/source/look": lambda m: sources.look(m),
+            "/api/source/add": lambda m: sources.add(m),
+            "/api/source/refresh": lambda m: sources.refresh(m["file"], m.get("run")),
+            "/api/source/every": lambda m: sources.set_every(m["file"], m["every"]),
+            "/api/source/forget": lambda m: sources.forget(m["file"]),
+            "/api/source/paste": lambda m: sources.paste(m),
+            "/api/source/folder": lambda m: choose_folder(),
+            "/api/connection": lambda m: sources.connect(m),
+            "/api/connection/remove": lambda m: sources.connections.remove(m["id"]),
+            "/api/sql/tables": lambda m: sql.tables(),
+            "/api/sql/columns": lambda m: sql.columns(m),
+            "/api/sql/run": lambda m: sql.run(m),
+            "/api/sql/rows": lambda m: sql.rows(m),
+            "/api/sql/column": lambda m: sql.column(m),
+            "/api/sql/save": lambda m: sql.save(m),
+            "/api/sql/sheet": lambda m: sql.keep(m),
+            "/api/sql/sheet/remove": lambda m: sql.remove(m["id"]),
+            "/api/sql/sheet/back": lambda m: sql.put_back(m),
+            "/api/prepare/open": lambda m: prepare.open(m),
+            "/api/prepare/look": lambda m: prepare.look(m),
+            "/api/prepare/column": lambda m: prepare.column(m),
+            "/api/prepare/save": lambda m: prepare.save(m),
+            "/api/prepare/functions": lambda m: prepare.functions(),
+            "/api/ai/look": lambda m: ai.look_for_local(),
+            "/api/ai/connect": lambda m: ai.connect(m),
+            "/api/ai/disconnect": lambda m: ai.disconnect(),
+            "/api/ai/download": lambda m: ai.start_download(m["model"]),
+            "/api/ai/download/stop": lambda m: ai.stop_download(),
+            "/api/chat/open": lambda m: chat.get_ready(),
+            "/api/chat/say": lambda m: chat.say(m["text"], m.get("view")),
+            "/api/chat/again": lambda m: chat.again(),
+            "/api/chat/stop": lambda m: chat.stop(),
+            "/api/chat/new": lambda m: chat.new(),
+            "/api/chat/undo": lambda m: chat.undo_new(),
             "/api/ping": lambda m: self.ping(),
             "/api/close": lambda m: self.close(),
         }
@@ -147,7 +192,8 @@ class App:
         workspace = self.workspace
         return {
             "folder": workspace.folder, "version": self.version, "files": workspace.files(), "dashboards": workspace.dashboards(),
-            "settings": workspace.settings(), "team": self.team.status(), "rules": workspace.rules(),
+            "settings": workspace.settings(), "team": self.team.status(), "rules": workspace.rules(), "ai": self.ai.status(),
+            "sources": self.sources.public(), "connections": self.sources.connections.public(), "engines": ENGINES, "stamp": self.sources.stamp,
         }
 
     def open(self, file_id, folder=False):
@@ -158,7 +204,7 @@ class App:
 
     def ping(self):
         self.idle = 0
-        return {}
+        return {"stamp": self.sources.stamp}
 
     def close(self):
         threading.Thread(target=self.stop, daemon=True).start()
@@ -166,8 +212,11 @@ class App:
 
     def stop(self):
         time.sleep(0.2)  # the answer to "close" still has to reach the browser
+        self.chat.stop()
+        self.ai.stop_download()
         for run_id in list(self.workspace.running):
             self.workspace.stop(run_id)
+        self.workspace.rest(everything=True)
         self.team.stop()
         self.server.shutdown()
 
@@ -176,12 +225,23 @@ class App:
         looking at the clock, so that a computer that was asleep doesn't close it."""
         while self.idle < IDLE_TICKS:
             time.sleep(30)
-            self.idle = 0 if self.team.running or self.workspace.running else self.idle + 1
+            self.workspace.rest()
+            if not self.sources.is_working:
+                threading.Thread(target=self.sources.refresh_what_is_due, daemon=True).start()
+            is_working = self.workspace.running or self.chat.busy or self.ai.is_downloading
+            self.idle = 0 if self.team.running or is_working else self.idle + 1
         self.stop()
 
     def _warm_up(self):
-        """Loading pandas takes a second or two. Doing it now makes the first preview quick."""
+        """Loading pandas takes a second or two, and so does what talks to Claude. Doing it now makes
+        the first preview and the first answer quick."""
         import clean  # noqa: F401
+
+        if self.ai.status()["kind"] == "claude":
+            try:
+                self.ai.open()
+            except Problem:
+                pass  # the chat will say what is wrong
 
     def serve(self):
         for job in (self._watch, self._warm_up, self.team.resume):

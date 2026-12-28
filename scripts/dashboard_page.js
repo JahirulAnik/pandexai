@@ -31,6 +31,13 @@ function periodsBetween(first, last, unit) {
   return periods;
 }
 
+// The same period a year before. For weeks that is 52 weeks earlier, so that Mondays stay Mondays.
+function yearEarlier(day, unit = "day") {
+  if (unit === "week") return day - 364;
+  const date = new Date(day * DAY), year = date.getUTCFullYear() - 1, month = date.getUTCMonth();
+  return Date.UTC(year, month, Math.min(date.getUTCDate(), new Date(Date.UTC(year, month + 1, 0)).getUTCDate())) / DAY;
+}
+
 // The first and last period are often cut off: an export made on the 6th, or a chosen range.
 // Six days next to a whole month would look like a collapse.
 function isComplete(start, unit, first, last, usualGap) {
@@ -57,16 +64,22 @@ function matchingLines(data, selection, exceptDim = -1) {
   return lines;
 }
 
+// A ratio, a sum, a difference and a product are put together from two others.
+const PARTS_OF = { ratio: ["top", "bottom"], plus: ["a", "b"], minus: ["a", "b"], times: ["a", "b"] };
+
 function emptySum(measure) {
-  if (measure.kind === "ratio") return { top: emptySum(measure.top), bottom: emptySum(measure.bottom) };
+  const parts = PARTS_OF[measure.kind];
+  if (parts) return Object.fromEntries(parts.map(part => [part, emptySum(measure[part])]));
   if (measure.kind === "different") return { seen: new Set() };
   return { count: 0, total: 0, low: Infinity, high: -Infinity };
 }
 
 function addLine(sum, measure, data, i) {
-  if (measure.kind === "ratio") {
-    addLine(sum.top, measure.top, data, i);
-    addLine(sum.bottom, measure.bottom, data, i);
+  const parts = PARTS_OF[measure.kind];
+  if (parts) {
+    for (const part of parts) addLine(sum[part], measure[part], data, i);
+  } else if (measure.kind === "number") {
+    return;
   } else if (measure.kind === "rows") {
     sum.count += data.counts ? data.counts[i] : 1;
   } else if (measure.kind === "different") {
@@ -88,6 +101,13 @@ function resultOf(sum, measure) {
   if (measure.kind === "ratio") {
     const top = resultOf(sum.top, measure.top), bottom = resultOf(sum.bottom, measure.bottom);
     return top === null || !bottom ? null : top / bottom;
+  }
+  if (measure.kind === "number") return measure.value;
+  if (PARTS_OF[measure.kind]) {
+    const a = resultOf(sum.a, measure.a), b = resultOf(sum.b, measure.b);
+    if (measure.kind === "times") return a === null || b === null ? null : a * b;
+    // Where there is nothing to take away, the rest stays as it is.
+    return a === null && b === null ? null : measure.kind === "plus" ? (a ?? 0) + (b ?? 0) : (a ?? 0) - (b ?? 0);
   }
   if (measure.kind === "rows") return sum.count;
   if (measure.kind === "different") return sum.seen.size;
@@ -112,7 +132,14 @@ function addUp(data, lines, measure, keyOf = () => 0) {
   return results;
 }
 
-const isAdditive = measure => measure.kind === "total" || measure.kind === "rows";
+// Whether the results of the parts add up to the result of the whole.
+function isAdditive(measure) {
+  if (measure.kind === "plus" || measure.kind === "minus") return isAdditive(measure.a) && isAdditive(measure.b);
+  if (measure.kind === "times") return measure.b.kind === "number" && isAdditive(measure.a) || measure.a.kind === "number" && isAdditive(measure.b);
+  if (measure.kind === "ratio") return measure.bottom.kind === "number" && isAdditive(measure.top);
+  return measure.kind === "total" || measure.kind === "rows";
+}
+const emptyValue = measure => isAdditive(measure) || measure.kind === "different" ? 0 : null;
 
 // ---------------------------------------------------------------- what each visual shows
 //
@@ -170,7 +197,7 @@ function timeView(data, visual, selection) {
   const unit = fittingUnit(data, time.unit, first, last);
   const starts = periodsBetween(first, last, unit), position = new Map(starts.map((start, i) => [start, i]));
   const place = i => dim.codes[i] === null ? undefined : position.get(periodStart(dim.codes[i], unit));
-  const empty = isAdditive(measure) || measure.kind === "different" ? 0 : null;
+  const empty = emptyValue(measure);
   const valuesFor = some => {
     const found = addUp(data, some, measure, place);
     return starts.map((_start, i) => found.has(i) ? found.get(i) : empty);
@@ -187,7 +214,49 @@ function timeView(data, visual, selection) {
   }
   const gap = dim === data.dims[data.date] ? data.usualGap : 0;
   const periods = starts.map(start => ({ start, complete: isComplete(start, unit, first, last, gap) }));
-  return { kind: "time", unit, last, periods, series, canZoom: time.dim === data.date && UNITS.indexOf(unit) > UNITS.indexOf(data.step) };
+  const view = { kind: "time", unit, last, periods, series, canZoom: time.dim === data.date && UNITS.indexOf(unit) > UNITS.indexOf(data.step) };
+  if (!split && (visual.versus || visual.run || visual.change || visual.smooth)) compareOverTime(data, visual, selection, view, gap);
+  return view;
+}
+
+// Running totals, growth, moving averages, and the same time a year before. What lies outside the chosen
+// range is needed for that too, so it is added up here for the whole file.
+function compareOverTime(data, visual, selection, view, gap) {
+  const measure = visual.measures[0], { unit, periods } = view, dim = data.dims[visual.by[0].dim], empty = emptyValue(measure);
+  const everything = { ...selection, range: null }, [first, last] = spanOf(data, visual.by[0].dim, everything);
+  const found = addUp(data, matchingLines(data, everything), measure, i => dim.codes[i] === null ? null : periodStart(dim.codes[i], unit));
+  const known = new Set(periodsBetween(first, last, unit).filter(start => isComplete(start, unit, first, last, gap)));
+  const valueAt = start => start < periodStart(first, unit) || start > last ? null : found.get(start) ?? empty;
+  const sinceNewYear = (start, value) => {
+    if (value === null) return null;
+    for (let p = periodStart(start - 1, unit), year = periodStart(start, "year"); p >= year; p = periodStart(p - 1, unit)) value += valueAt(p) ?? 0;
+    return value;
+  };
+  const adding = values => { let sum = 0; return values.map(value => value === null ? null : (sum += value)); };
+  const smooth = values => visual.smooth ? values.map((_, i) => { const some = values.slice(Math.max(0, i - visual.smooth + 1), i + 1); return some.length < visual.smooth || some.includes(null) ? null : some.reduce((a, b) => a + b, 0) / some.length; }) : values;
+
+  const single = view.series[0], starts = periods.map(p => p.start), added = visual.run === "year" ? values => values.map((value, i) => sinceNewYear(starts[i], value)) : visual.run ? adding : values => values;
+  const values = smooth(added(single.values));
+  let before = null;
+  if (visual.versus) {
+    const earlier = starts.map(start => yearEarlier(start, unit)), old = earlier.map(start => known.has(start) ? valueAt(start) : null);
+    before = smooth(visual.run === "year" ? old.map((value, i) => sinceNewYear(earlier[i], value)) : added(old));
+  }
+  if (visual.change) {
+    const previous = i => i > 0 ? values[i - 1] : visual.run || visual.smooth || !known.has(periodStart(starts[0] - 1, unit)) ? null : valueAt(periodStart(starts[0] - 1, unit));
+    single.values = values.map((value, i) => { const base = before ? before[i] : previous(i); return value === null || !base ? null : (value - base) / Math.abs(base); });
+    view.isChange = true;
+  } else {
+    single.values = values;
+    view.before = before;
+  }
+}
+
+// Categories have no time of their own. They are compared for the chosen range, or for the newest year as
+// far as it goes, with the same days a year before.
+function comparedRanges(data, selection) {
+  const last = data.days[1], now = selection.range ?? [periodStart(last, "year"), last];
+  return { now, before: now.map(day => yearEarlier(day)) };
 }
 
 function rank(entries, dim) {
@@ -196,12 +265,15 @@ function rank(entries, dim) {
 
 function groupView(data, visual, selection) {
   const measure = visual.measures[0], dimIndex = visual.by[0].dim, dim = data.dims[dimIndex];
-  const picked = selection.picks.get(dimIndex) || new Set();
+  const picked = selection.picks.get(dimIndex) || new Set(), ranges = visual.versus && data.date !== null ? comparedRanges(data, selection) : null;
   // A bar chart keeps showing the bars that weren't picked, only fainter.
-  const lines = matchingLines(data, selection, dimIndex);
+  const lines = matchingLines(data, ranges ? { ...selection, range: ranges.now } : selection, dimIndex);
   const values = addUp(data, lines, measure, i => dim.codes[i]);
-  const all = rank([...values].map(([code, value]) => ({ code, value, name: dim.values[code] })), dim);
-  const limit = visual.top || (dim.ordered ? 24 : 10);
+  const earlier = ranges ? addUp(data, matchingLines(data, { ...selection, range: ranges.before }, dimIndex), measure, i => dim.codes[i]) : null;
+  // Whoever bought something last year and nothing this year should be seen too.
+  if (earlier && emptyValue(measure) === 0) for (const code of earlier.keys()) if (!values.has(code)) values.set(code, 0);
+  const all = rank([...values].map(([code, value]) => ({ code, value, name: dim.values[code], ...(earlier ? { before: earlier.get(code) ?? null } : {}) })), dim);
+  const limit = visual.top || (visual.type === "treemap" ? 24 : dim.ordered ? 24 : 10);
   const shown = all.length > limit + 1 || visual.top ? all.slice(0, limit) : all;
   const hidden = all.length - shown.length;
   const top = new Set(shown.map(g => g.code));
@@ -210,7 +282,7 @@ function groupView(data, visual, selection) {
   const groups = shown.map(g => ({ ...g, faded: picked.size > 0 && !picked.has(g.code) }));
 
   const split = visual.by[1];
-  if (!split) return { kind: "groups", dim: dimIndex, groups, other: hidden ? { count: hidden, value: other } : null, whole };
+  if (!split) return { kind: "groups", dim: dimIndex, groups, other: hidden ? { count: hidden, value: other } : null, whole, ...(ranges ? { ranges } : {}) };
 
   const codes = data.dims[split.dim].codes, series = seriesOf(data, split.dim, selection), own = new Set(series.map(s => s.code));
   const seriesAt = i => series.findIndex(s => s.code === codes[i] || (s.code === null && !own.has(codes[i])));
@@ -248,8 +320,66 @@ function heatView(data, visual, selection) {
   };
 }
 
+// Rows and columns with their totals. Totals are calculated from the rows of the file, so they are right
+// for averages too.
+function matrixView(data, visual, selection) {
+  const measure = visual.measures[0], [down, across] = visual.by, rowDim = data.dims[down.dim], columnDim = data.dims[across.dim], lines = matchingLines(data, selection);
+  let rows, keyOf = i => rowDim.codes[i], unit = null, hiddenRows = 0;
+  if (rowDim.type === "date") {
+    const [first, last] = spanOf(data, down.dim, selection);
+    unit = first <= last ? fittingUnit(data, down.unit, first, last) : down.unit;
+    keyOf = i => rowDim.codes[i] === null ? null : periodStart(rowDim.codes[i], unit);
+  }
+  const rowTotals = addUp(data, lines, measure, keyOf), sizes = addUp(data, lines, { kind: "rows" }, i => columnDim.codes[i]);
+  rows = [...rowTotals].map(([code, total]) => ({ code, total, value: total, name: unit ? null : rowDim.values[code] }));
+  rank(rows, { ordered: Boolean(unit) || rowDim.ordered });
+  const most = visual.top || 60;
+  if (rows.length > most) { hiddenRows = rows.length - most; rows = unit ? rows.slice(-most) : rows.slice(0, most); }
+  const codes = [...sizes.keys()].sort((a, b) => sizes.get(b) - sizes.get(a) || a - b).slice(0, 12).sort((a, b) => a - b), width = columnDim.values.length, place = new Map(rows.map((row, i) => [row.code, i]));
+  const cells = addUp(data, lines, measure, i => { const row = place.get(keyOf(i)); return row === undefined ? null : row * width + columnDim.codes[i]; });
+  const columnTotals = addUp(data, lines, measure, i => columnDim.codes[i]);
+  return {
+    kind: "matrix", unit, dim: down.dim, columns: codes.map(code => ({ code, name: columnDim.values[code], total: columnTotals.get(code) ?? null })), hidden: hiddenRows + sizes.size - codes.length,
+    rows: rows.map((row, r) => ({ code: row.code, name: row.name, total: row.total, values: codes.map(code => cells.get(r * width + code) ?? null) })), whole: addUp(data, lines, measure).get(0) ?? null,
+  };
+}
+
+// One dot for each value: how much on one side, how much on the other.
+function scatterView(data, visual, selection) {
+  const [a, b] = visual.measures, dimIndex = visual.by[0].dim, dim = data.dims[dimIndex], lines = matchingLines(data, selection, dimIndex), picked = selection.picks.get(dimIndex) || new Set();
+  const across = addUp(data, lines, a, i => dim.codes[i]), up = addUp(data, lines, b, i => dim.codes[i]);
+  const points = [...across].filter(([code]) => up.has(code)).map(([code, x]) => ({ code, name: dim.values[code], x, y: up.get(code), faded: picked.size > 0 && !picked.has(code) })).sort((p, q) => q.x - p.x || p.code - q.code);
+  return { kind: "scatter", dim: dimIndex, points: points.slice(0, visual.top || 500), hidden: Math.max(0, points.length - (visual.top || 500)) };
+}
+
+// How often which amounts are in the file, in steps that are easy to read.
+function spreadView(data, visual, selection) {
+  const amounts = data.amounts[visual.measures[0].amount].values ?? [], values = matchingLines(data, selection).map(i => amounts[i]).filter(value => value !== null).sort((a, b) => a - b);
+  if (!values.length) return { kind: "spread", bins: [], count: 0 };
+  const low = values[0], high = values[values.length - 1], rough = (high - low) / Math.min(24, Math.max(5, Math.ceil(Math.sqrt(values.length)))) || 1, power = 10 ** Math.floor(Math.log10(rough));
+  let step = [1, 2, 2.5, 5, 10].map(f => f * power).find(f => f >= rough * 0.999);
+  if (values.every(Number.isInteger)) step = Math.max(1, Math.round(step));
+  const start = Math.floor(low / step + 1e-9), count = Math.floor(high / step + 1e-9) - start + 1, bins = Array.from({ length: count }, (_, i) => ({ from: +((start + i) * step).toPrecision(12), to: +((start + i + 1) * step).toPrecision(12), count: 0 }));
+  for (const value of values) bins[Math.min(count - 1, Math.floor(value / step + 1e-9) - start)].count += 1;
+  const middle = (values.length - 1) / 2;
+  return { kind: "spread", bins, count: values.length, middle: (values[Math.floor(middle)] + values[Math.ceil(middle)]) / 2, average: values.reduce((a, b) => a + b, 0) / values.length };
+}
+
+// Every step begins where the last one ended, up to the total.
+function waterfallView(data, visual, selection) {
+  const isTime = data.dims[visual.by[0].dim].type === "date", source = isTime ? timeView(data, visual, selection) : groupView(data, visual, selection);
+  const steps = isTime ? source.periods.map((p, i) => ({ start: p.start, name: null, value: source.series[0].values[i] ?? 0 })) : source.groups.map(g => ({ code: g.code, name: g.name, value: g.value, faded: g.faded }));
+  if (source.other) steps.push({ name: `${source.other.count} more`, value: source.other.value ?? 0 });
+  let level = 0;
+  for (const step of steps) { step.from = level; step.to = level += step.value; }
+  return { kind: "waterfall", unit: isTime ? source.unit : null, dim: visual.by[0].dim, steps, whole: level };
+}
+
+const textView = (_data, visual) => ({ kind: "text", words: visual.words });
+
 function listView(data, visual, selection) {
   const [first] = visual.by, dim = data.dims[first.dim], isTime = dim.type === "date";
+  if (visual.versus || isTime && (visual.run || visual.change || visual.smooth)) return comparedList(data, visual, selection, isTime);
   const picked = isTime ? new Set() : selection.picks.get(first.dim) || new Set();
   const lines = matchingLines(data, selection, isTime ? -1 : first.dim);
   let unit = null, keyOf = i => dim.codes[i];
@@ -274,7 +404,31 @@ function listView(data, visual, selection) {
   };
 }
 
+// A table with the year before, and how much it changed since.
+function comparedList(data, visual, selection, isTime) {
+  const single = visual.measures.length === 1, dimIndex = visual.by[0].dim, growth = (now, before) => now === null || !before ? null : (now - before) / Math.abs(before);
+  const parts = visual.measures.map(measure => (isTime ? timeView : groupView)(data, { ...visual, measures: [measure], top: isTime ? null : 1e6 }, selection));
+  const columns = visual.measures.flatMap((_measure, i) => [{ measure: i, shows: visual.change ? "change" : "value" }, ...(visual.versus && !visual.change ? [...(single ? [{ measure: i, shows: "before" }] : []), { measure: i, shows: "change" }] : [])]);
+  const cell = (now, before, shows) => shows === "value" || visual.change ? now : shows === "before" ? before : growth(now, before);
+  let groups, hidden = 0;
+  if (isTime) {
+    groups = parts[0].periods.map((p, i) => ({ code: p.start, name: null, complete: p.complete, values: columns.map(c => cell(parts[c.measure].series[0].values[i], parts[c.measure].before?.[i] ?? null, c.shows)) }));
+  } else {
+    const found = parts.map(part => new Map(part.groups.map(g => [g.code, g])));
+    groups = parts[0].groups.map(g => ({ code: g.code, name: g.name, faded: g.faded, values: columns.map(c => { const one = found[c.measure].get(g.code); return cell(one?.value ?? null, one?.before ?? null, c.shows); }) }));
+    if (visual.top) { hidden = Math.max(0, groups.length - visual.top); groups = groups.slice(0, visual.top); }
+  }
+  const ranges = isTime ? null : parts[0].ranges, wholeOf = (measure, range) => addUp(data, matchingLines(data, { ...selection, range }, dimIndex), measure).get(0) ?? null;
+  const totals = ranges ? columns.map(c => cell(wholeOf(visual.measures[c.measure], ranges.now), wholeOf(visual.measures[c.measure], ranges.before), c.shows)) : null;
+  return { kind: "list", dim: dimIndex, unit: isTime ? parts[0].unit : null, hidden, groups, totals, columns, ...(ranges ? { ranges } : {}) };
+}
+
 function cardView(data, visual, selection) {
+  if (visual.versus && data.date !== null) {
+    const { now, before } = comparedRanges(data, selection), [value, old] = [now, before].map(range => addUp(data, matchingLines(data, { ...selection, range }), visual.measures[0]).get(0) ?? null);
+    const usual = cardView(data, { ...visual, versus: null }, selection);
+    return { ...usual, value, ranges: { now, before }, change: old === null || value === null ? null : { value, valueBefore: old, percent: old ? (value - old) / Math.abs(old) * 100 : null } };
+  }
   const measure = visual.measures[0], lines = matchingLines(data, selection);
   const view = { kind: "card", value: addUp(data, lines, measure).get(0) ?? null, periods: [], values: [], change: null };
   if (data.date === null) return view;
@@ -294,12 +448,14 @@ function cardView(data, visual, selection) {
 }
 
 const VIEWS = {
-  card: cardView, line: timeView, columns: timeView, bars: groupView, stacked: groupView, share: shareView, heatmap: heatView,
-  table: listView,
+  card: cardView, line: timeView, area: timeView, bars: groupView, stacked: groupView, treemap: groupView, funnel: groupView, donut: shareView, waterfall: waterfallView,
+  heatmap: heatView, matrix: matrixView, scatter: scatterView, spread: spreadView, table: listView, text: textView,
 };
 
 function viewOf(data, visual, selection = NO_FILTER) {
-  return VIEWS[visual.type](data, visual, selection);
+  const isTime = visual.by.length > 0 && data.dims[visual.by[0].dim].type === "date";
+  const view = VIEWS[visual.type] ?? (isTime ? timeView : visual.type === "share" ? shareView : groupView);
+  return view(data, visual, selection);
 }
 
 // ---------------------------------------------------------------- names, and which visuals are possible
@@ -314,27 +470,44 @@ function plural(text) {
   return /[^aeiou]y$/.test(text) ? `${text.slice(0, -1)}ies` : `${text}s`;
 }
 
+const SIGN_OF = { ratio: "/", times: "*", plus: "+", minus: "-" };
+
+// a - (b + c) and (a + b) / c need brackets, a + b * c doesn't.
+function combined(measure, write) {
+  const sum = m => m.kind === "plus" || m.kind === "minus", product = m => m.kind === "ratio" || m.kind === "times", [first, second] = PARTS_OF[measure.kind].map(part => measure[part]);
+  const needs = (m, isSecond) => sum(m) && (product(measure) || isSecond) || product(m) && product(measure) && isSecond;
+  return [first, second].map((m, i) => needs(m, i === 1) ? `(${write(m)})` : write(m)).join(` ${SIGN_OF[measure.kind]} `);
+}
+
 function measureLabel(data, measure) {
   if (measure.kind === "rows") return "Number of rows";
-  if (measure.kind === "ratio") return `${measureLabel(data, measure.top)} / ${inSentence(measureLabel(data, measure.bottom))}`;
+  if (measure.kind === "number") return String(measure.value);
+  if (PARTS_OF[measure.kind]) {
+    const text = combined(measure, m => inSentence(measureLabel(data, m))).replace(" - ", " \u2212 ").replace(" * ", " \u00d7 ");
+    return text.replace(/^\(?\p{L}/u, start => start.toUpperCase());
+  }
   if (measure.kind === "different") return `Number of different ${plural(inSentence(data.dims[measure.dim].label))}`;
   return `${measure.kind.charAt(0).toUpperCase()}${measure.kind.slice(1)} ${inSentence(data.amounts[measure.amount].label)}`;
 }
 
 function titleOf(data, visual, unit) {
   if (visual.title) return visual.title;
-  const what = visual.measures.length > 1 ? "Overview" : measureLabel(data, visual.measures[0]);
-  const by = visual.by.map(d => d.unit ? unit || d.unit : inSentence(data.dims[d.dim].label));
-  return by.length ? `${what} by ${by.join(" and ")}` : what;
+  if (visual.type === "text") return "";
+  if (visual.type === "spread") return `Spread of ${inSentence(data.amounts[visual.measures[0].amount].label)}`;
+  const names = visual.measures.map(m => measureLabel(data, m)), what = visual.type === "scatter" ? `${names[0]} and ${inSentence(names[1])}` : names.length > 1 ? "Overview" : names[0];
+  const by = visual.by.map(d => d.unit ? unit || d.unit : inSentence(data.dims[d.dim].label)), text = by.length ? `${what} by ${by.join(" and ")}` : what;
+  const more = [visual.run === "year" ? "added up within the year" : visual.run ? "added up" : null, visual.smooth ? `average of ${visual.smooth} ${plural(unit || visual.by[0]?.unit || "period")}` : null, visual.versus && !visual.change ? "compared with last year" : null, visual.type === "share" && by.length === 2 ? "in shares" : null].filter(Boolean);
+  const full = [text, ...more].join(", ");
+  return visual.change ? `Growth of ${inSentence(full)}${visual.versus ? ", compared with last year" : ""}` : full;
 }
 
 // The same rules as _pick_type in visuals.py. The first one is the usual choice.
 function possibleTypes(data, measures, by) {
-  const additive = measures.every(isAdditive);
+  const whole = measures.every(isAdditive) ? (...types) => types : () => [];
   if (!by.length) return ["card"];
-  if (data.dims[by[0].dim].type === "date") return by.length === 1 ? ["line", "columns", "table"] : ["line"];
-  if (by.length === 1) return additive ? ["bars", "share", "table"] : ["bars", "table"];
-  return additive ? ["stacked", "heatmap"] : ["heatmap"];
+  if (data.dims[by[0].dim].type === "date") return by.length === 1 ? ["line", "columns", ...whole("waterfall"), "table"] : ["line", ...whole("columns", "area", "share"), "matrix"];
+  if (by.length === 1) return ["bars", "columns", ...whole("share", "donut", "treemap", "funnel", "waterfall"), "table"];
+  return [...whole("stacked"), "heatmap", "matrix"];
 }
 
 // ---------------------------------------------------------------- writing the layout down
@@ -345,19 +518,26 @@ function quoted(name) {
 
 function measureText(data, measure) {
   if (measure.kind === "rows") return "number of rows";
-  if (measure.kind === "ratio") return `${measureText(data, measure.top)} / ${measureText(data, measure.bottom)}`;
+  if (measure.kind === "number") return String(measure.value);
+  if (PARTS_OF[measure.kind]) return combined(measure, m => measureText(data, m));
   if (measure.kind === "different") return `number of different ${quoted(data.dims[measure.dim].name)}`;
   return `${measure.kind} ${quoted(data.amounts[measure.amount].name)}`;
 }
 
 // One visual as a line that visuals.py reads back: Revenue: total amount by month of day top 10 wide
 function visualText(data, visual) {
+  if (visual.type === "text") return `text: ${visual.words.replace(/\s+/g, " ")}`;
   const by = visual.by.map(d => d.unit ? `${d.unit} of ${quoted(data.dims[d.dim].name)}` : quoted(data.dims[d.dim].name));
-  const isTable = visual.type === "table";
-  let text = (isTable ? "table of " : "") + visual.measures.map(m => measureText(data, m)).join(", ");
+  const isListed = visual.type === "table" || visual.type === "scatter";
+  let text = visual.type === "spread" ? `spread of ${quoted(data.amounts[visual.measures[0].amount].name)}` : (isListed ? `${visual.type} of ` : "") + visual.measures.map(m => measureText(data, m)).join(", ");
   if (by.length) text += ` by ${by.join(" and ")}`;
   if (visual.top) text += ` top ${visual.top}`;
-  if (!isTable && visual.type !== possibleTypes(data, visual.measures, visual.by)[0]) text += ` as ${visual.type}`;
+  if (!isListed && visual.type !== "spread" && visual.type !== possibleTypes(data, visual.measures, visual.by)[0]) text += ` as ${visual.type}`;
+  if (visual.run) text += visual.run === "year" ? " running within the year" : " running";
+  if (visual.smooth) text += ` smoothed over ${visual.smooth}`;
+  if (visual.versus) text += " vs last year";
+  if (visual.change) text += " as growth";
+  if (visual.goal !== null && visual.goal !== undefined) text += ` goal ${visual.goal}`;
   if (visual.unit) text += ` in ${visual.unit}`;
   if (visual.size) text += ` ${visual.size}`;
   return visual.title ? `${visual.title.replaceAll(":", " -").replaceAll('"', "'")}: ${text}` : text;
@@ -372,7 +552,8 @@ function layoutText(data) {
   if (data.color) lines.push(`color: ${data.color}`);
   if (data.logo) lines.push("# For the logo, put the picture next to this file and remove the # here:", "# logo: logo.png");
   if (data.filters.length) lines.push(`filter: ${data.filters.map(d => data.dims[d].name).join(", ")}`);
-  return [...lines, "", ...data.visuals.map(v => visualText(data, v)), ""].join("\n");
+  const pages = data.pages?.length ? data.pages : [null];
+  return [...lines, "", ...pages.flatMap((name, page) => [...(name === null ? [] : [`page: ${name}`]), ...data.visuals.filter(v => (v.page ?? 0) === page).map(v => visualText(data, v)), ""])].join("\n");
 }
 
 // ---------------------------------------------------------------- colors
@@ -406,7 +587,7 @@ function readable(color, surface) {
 
 if (typeof module !== "undefined") {
   module.exports = {
-    viewOf, layoutText, visualText, possibleTypes, titleOf, measureLabel, readable, contrast, periodStart, nextPeriod, UNITS,
+    viewOf, layoutText, visualText, possibleTypes, titleOf, measureLabel, readable, contrast, periodStart, nextPeriod, yearEarlier, UNITS,
   };
 }
 
@@ -416,7 +597,7 @@ if (typeof document !== "undefined") (() => {
   const pristine = document.documentElement.cloneNode(true); // what "Save" writes, with new data in it
   const data = JSON.parse(document.getElementById("data").textContent);
   const selection = { range: null, picks: new Map() };
-  const state = { editing: false, tables: new Set(), sorts: new Map(), menu: null, search: "" };
+  const state = { editing: false, tables: new Set(), sorts: new Map(), menu: null, search: "", page: 0 };
   const page = selector => document.querySelector(selector);
 
   // Inside another page this one can't save files. The PandexAI app introduces itself, lends its
@@ -446,10 +627,10 @@ if (typeof document !== "undefined") (() => {
     for (const [key, value] of Object.entries(attributes || {})) {
       if (value === null || value === undefined || value === false) continue;
       if (key.startsWith("on")) element.addEventListener(key.slice(2), value);
-      else if (key === "style") Object.assign(element.style, value);
+      else if (key === "style") for (const [name, setting] of Object.entries(value)) { if (name.startsWith("--")) element.style.setProperty(name, setting); else element.style[name] = setting; }
       else element.setAttribute(key, value === true ? "" : value);
     }
-    element.append(...children.flat().filter(c => c !== null && c !== undefined && c !== false));
+    element.append(...children.flat(9).filter(c => c !== null && c !== undefined && c !== false));
     return element;
   }
   const h = (name, attributes, ...children) => build(null, name, attributes, children);
@@ -458,7 +639,7 @@ if (typeof document !== "undefined") (() => {
   const SIGNS = {
     left: "M15 10H5M9 5.500 4.500 10 9 14.500", right: "M5 10h10M11 5.500 15.500 10 11 14.500", width: "M3.500 10h13M6.500 7l-3 3 3 3M13.500 7l3 3-3 3",
     edit: "M12.500 4.250l3.250 3.250L7 16.250H3.750V13zM10.750 6 14 9.250", close: "M5.500 5.500l9 9M14.500 5.500l-9 9", plus: "M10 4.500v11M4.500 10h11",
-    table: "M3.250 4.250h13.500v11.500H3.250zM3.250 8h13.500M3.250 11.850h13.500M8 4.250v11.500", chart: "M4.250 16.250V10M10 16.250V4M15.750 16.250V7.500",
+    save: "M10 3.500v9M6.500 9.250 10 12.750l3.500-3.500M4 16.250h12", table: "M3.250 4.250h13.500v11.500H3.250zM3.250 8h13.500M3.250 11.850h13.500M8 4.250v11.500", chart: "M4.250 16.250V10M10 16.250V4M15.750 16.250V7.500",
   };
   const sign = name => s("svg", { class: "sign", viewBox: "0 0 20 20", "aria-hidden": "true" }, s("path", { d: SIGNS[name] }));
 
@@ -481,12 +662,12 @@ if (typeof document !== "undefined") (() => {
     const size = Math.abs(value);
     const options = compact && size >= 10000 ? { notation: "compact", maximumFractionDigits: 1 }
       : { maximumFractionDigits: size >= 1000 || Number.isInteger(value) ? 0 : size >= 1 ? 2 : 3 };
-    return value.toLocaleString(undefined, options) + (unit ? ` ${unit}` : "");
+    return value.toLocaleString(undefined, options) + (unit ? `\u00a0${unit}` : "");
   }
   // In tooltips and tables the exact amount matters more than a short one.
   function exact(value, unit) {
     if (value === null || value === undefined || unit === "%") return format(value, unit);
-    return value.toLocaleString(undefined, { maximumFractionDigits: Math.abs(value) >= 1 ? 2 : 4 }) + (unit ? ` ${unit}` : "");
+    return value.toLocaleString(undefined, { maximumFractionDigits: Math.abs(value) >= 1 ? 2 : 4 }) + (unit ? `\u00a0${unit}` : "");
   }
   const percent = value => `${value.toLocaleString(undefined, { maximumFractionDigits: 1 })}%`;
   const dateText = (day, options) => new Date(day * DAY).toLocaleDateString(undefined, { timeZone: "UTC", ...options });
@@ -561,6 +742,19 @@ if (typeof document !== "undefined") (() => {
     return `M${x0},${y}H${x1 - d * r}Q${x1},${y} ${x1},${y + r}V${y + thickness - r}Q${x1},${y + thickness} ${x1 - d * r},${y + thickness}H${x0}Z`;
   }
 
+  // The same, standing up.
+  function columnPath(x, base, end, thickness) {
+    const r = Math.min(4, Math.abs(base - end), thickness / 2), d = end <= base ? 1 : -1, x0 = x - thickness / 2, x1 = x + thickness / 2;
+    return `M${x0},${base}V${end + d * r}Q${x0},${end} ${x0 + r},${end}H${x1 - r}Q${x1},${end} ${x1},${end + d * r}V${base}Z`;
+  }
+
+  // From 28% to 27% is one point less, not 3.6% less.
+  function changeText(now, old, unit) {
+    const arrow = now > old ? "▲ " : now < old ? "▼ " : "";
+    if (unit === "%") return `${arrow}${(Math.abs(now - old) * 100).toLocaleString(undefined, { maximumFractionDigits: 1 })} points`;
+    return arrow + (old ? percent(Math.abs((now - old) / old) * 100) : format(Math.abs(now - old), unit, true));
+  }
+
   function legend(series, dim, isLine) {
     return h("ul", { class: "legend" }, series.map(item => h("li", {}, h("button", {
       type: "button", disabled: item.code === null, "aria-pressed": item.code === null ? null : String(isPicked(dim, item.code)),
@@ -573,7 +767,8 @@ if (typeof document !== "undefined") (() => {
     const texts = rows.map(r => format(r.value, visual.unit, true));
     const labelWidth = Math.min(width * 0.42, Math.max(...rows.map(r => textWidth(r.name)))) + 10;
     const valueWidth = Math.max(...texts.map(t => textWidth(t))) + 8;
-    const low = Math.min(0, ...rows.map(r => r.value)), high = Math.max(0, ...rows.map(r => r.value));
+    const goal = visual.goal ?? null, ends = rows.flatMap(r => r.parts ? [1, -1].map(sign => r.parts.reduce((sum, part) => sum + (part * sign > 0 ? part : 0), 0)) : [r.value, r.before ?? 0]);
+    const low = Math.min(0, goal ?? 0, ...ends), high = Math.max(0, goal ?? 0, ...ends);
     const from = labelWidth + (low < 0 ? valueWidth : 0), to = Math.max(from + 20, width - valueWidth);
     const x = value => high === low ? from : from + (value - low) / (high - low) * (to - from);
     const rowHeight = Math.max(28, Math.min(40, 250 / rows.length)), thickness = Math.min(22, rowHeight - 12), height = rows.length * rowHeight;
@@ -583,51 +778,48 @@ if (typeof document !== "undefined") (() => {
       const share = view.whole ? percent(row.value / view.whole * 100) : null;
       const readout = () => [
         { value: exact(row.value, visual.unit), name: share && `${share} of all` },
+        ...(row.before === null || row.before === undefined ? [] : [{ value: exact(row.before, visual.unit), name: `a year before${row.before ? `, ${changeText(row.value, row.before, visual.unit)}` : ""}` }]),
         ...(row.parts || []).map((part, k) => ({ color: color(view.series[k].slot), value: exact(part, visual.unit), name: view.series[k].name })).filter((_p, k) => row.parts[k]),
       ];
       let marks;
       if (row.parts) {
-        let edge = start;
-        const filled = row.parts.map((part, k) => [part, k]).filter(([part]) => part > 0);
-        marks = filled.map(([part, k], n) => {
-          const next = edge + (x(part) - start), isLast = n === filled.length - 1, right = isLast ? next : Math.max(edge, next - 2);
-          const path = isLast ? barPath(edge, right, y, thickness) : `M${edge},${y}H${right}V${y + thickness}H${edge}Z`;
-          edge = next;
-          return s("path", { class: "mark", d: path, fill: color(view.series[k].slot) });
+        // What is below zero grows to the other side.
+        marks = [1, -1].flatMap(sign => {
+          let edge = start;
+          const filled = row.parts.map((part, k) => [part, k]).filter(([part]) => part * sign > 0);
+          return filled.map(([part, k], n) => {
+            const next = edge + (x(part) - start), isLast = n === filled.length - 1, right = isLast ? next : sign > 0 ? Math.max(edge, next - 2) : Math.min(edge, next + 2);
+            const path = isLast ? barPath(edge, right, y, thickness) : `M${edge},${y}H${right}V${y + thickness}H${edge}Z`;
+            edge = next;
+            return s("path", { class: "mark", d: path, fill: color(view.series[k].slot) });
+          });
         });
       } else {
         marks = s("path", { class: "mark", d: barPath(start, end, y, thickness), fill: "var(--accent)" });
       }
+      if (row.before !== null && row.before !== undefined) marks = [marks, s("line", { class: "earlier", x1: x(row.before), x2: x(row.before), y1: y - 3, y2: y + thickness + 3 })];
+      const textAt = row.value < 0 ? Math.min(end, x(row.before ?? row.value)) - 6 : Math.max(end, row.parts ? x(ends[i * 2]) : x(row.before ?? row.value)) + 6;
       const events = tooltipEvents(row.name, readout);
       const attributes = pickable(`${key}/${row.code}`, `${row.name}: ${exact(row.value, visual.unit)}`, isPicked(view.dim, row.code), () => togglePick(view.dim, row.code));
       const group = s("g", { ...attributes, ...events },
         s("rect", { class: "hit", x: 0, y: i * rowHeight, width, height: rowHeight, rx: 4, fill: "transparent" }),
         s("text", { class: "strong", x: 0, y: y + thickness / 2, "dominant-baseline": "central" }, shorten(row.name, labelWidth - 10)),
         marks,
-        s("text", { class: "number", x: row.value < 0 ? end - 6 : end + 6, y: y + thickness / 2, "dominant-baseline": "central", "text-anchor": row.value < 0 ? "end" : "start" }, texts[i]));
+        s("text", { class: "number", x: textAt, y: y + thickness / 2, "dominant-baseline": "central", "text-anchor": row.value < 0 ? "end" : "start" }, texts[i]));
       if (row.faded) group.classList.add("faded");
       return group;
     });
-    const chart = s("svg", { viewBox: `0 0 ${width} ${height}`, height }, s("line", { class: "axis", x1: x(0), x2: x(0), y1: 0, y2: height }), drawn);
+    const goalMark = goal === null ? null : [s("line", { class: "goal", x1: x(goal), x2: x(goal), y1: 0, y2: height }), s("text", { class: "strong halo", x: x(goal), y: height + 14, "text-anchor": x(goal) > width * 0.8 ? "end" : "middle" }, `Goal ${format(goal, visual.unit, true)}`)];
+    const chart = s("svg", { viewBox: `0 0 ${width} ${height + (goalMark ? 18 : 0)}`, height: height + (goalMark ? 18 : 0) }, s("line", { class: "axis", x1: x(0), x2: x(0), y1: 0, y2: height }), drawn, goalMark);
     return view.series ? [legend(view.series, view.split, false), chart] : [chart];
   }
 
-  function drawTime(view, visual, width, key) {
-    const single = view.series.length === 1 && view.series[0].name === null, isColumns = visual.type === "columns";
-    const values = view.series.flatMap(line => line.values).filter(v => v !== null), count = view.periods.length;
-    const fromZero = isColumns || isAdditive(visual.measures[0]) || visual.measures[0].kind === "different";
-    const lowest = Math.min(...values), highest = Math.max(...values);
-    const ticks = niceTicks(fromZero ? Math.min(0, lowest) : lowest, fromZero ? Math.max(0, highest) : highest);
-    const bottom = ticks[0], top = ticks[ticks.length - 1];
-
-    const lastIndex = single ? view.series[0].values.findLastIndex((v, i) => v !== null && view.periods[i].complete) : -1;
-    const endText = single && !isColumns && lastIndex >= 0 ? format(view.series[0].values[lastIndex], visual.unit, true) : null;
-    const left = Math.max(...ticks.map(t => textWidth(format(t, visual.unit, true)))) + 10;
-    const right = 14 + (endText && lastIndex === count - 1 ? textWidth(endText, 12, 600) : 0), plotTop = 12, plotHeight = 200, height = plotTop + plotHeight + 40;
-    const plotWidth = Math.max(20, width - left - right), band = plotWidth / count;
+  // The grid, the names of the periods and what the pointer does: the same for every chart over time.
+  function timeFrame(view, visual, width, key, ticks, { isColumns = false, unit = visual.unit, room = 0, tooltipRows, mark }) {
+    const count = view.periods.length, bottom = ticks[0], top = ticks[ticks.length - 1], plotTop = 12, plotHeight = 200, height = plotTop + plotHeight + 40;
+    const left = Math.max(...ticks.map(t => textWidth(format(t, unit, true)))) + 10, right = 14 + room, plotWidth = Math.max(20, width - left - right), band = plotWidth / count;
     const x = i => isColumns || count === 1 ? left + band * (i + 0.5) : left + i * plotWidth / (count - 1);
     const y = value => plotTop + (top - value) / (top - bottom) * plotHeight;
-
     const chart = s("svg", {
       viewBox: `0 0 ${width} ${height}`, height, tabindex: 0, role: "img", "data-key": `${key}/time`,
       "aria-label": `${titleOf(data, visual, view.unit)}, ${count} periods. Use the arrow keys to read them.`,
@@ -635,7 +827,7 @@ if (typeof document !== "undefined") (() => {
     for (const tick of ticks) {
       chart.append(
         s("line", { class: tick === 0 ? "axis" : "grid", x1: left, x2: left + plotWidth, y1: y(tick), y2: y(tick) }),
-        s("text", { class: "number", x: left - 8, y: y(tick), "text-anchor": "end", "dominant-baseline": "central" }, format(tick, visual.unit, true)));
+        s("text", { class: "number", x: left - 8, y: y(tick), "text-anchor": "end", "dominant-baseline": "central" }, format(tick, unit, true)));
     }
     const labels = view.periods.map(p => axisText(p.start, view.unit));
     const spacing = count > 1 ? x(1) - x(0) : plotWidth;
@@ -648,55 +840,15 @@ if (typeof document !== "undefined") (() => {
       year = label;
     }
 
-    const columns = [];
-    if (isColumns) {
-      const thickness = Math.min(24, Math.max(1, band - 2));
-      view.series[0].values.forEach((value, i) => {
-        if (value === null) return;
-        const base = y(Math.max(bottom, Math.min(0, top))), end = y(value), r = Math.min(4, Math.abs(base - end), thickness / 2), d = end <= base ? 1 : -1, x0 = x(i) - thickness / 2, x1 = x(i) + thickness / 2;
-        const column = s("path", { d: `M${x0},${base}V${end + d * r}Q${x0},${end} ${x0 + r},${end}H${x1 - r}Q${x1},${end} ${x1},${end + d * r}V${base}Z`, fill: "var(--accent)" });
-        if (!view.periods[i].complete) column.classList.add("unfinished");
-        columns[i] = column;
-        chart.append(column);
-      });
-    } else {
-      for (const line of view.series) {
-        const stroke = single ? "var(--accent)" : color(line.slot);
-        // Consecutive points form a stretch; a period without data, or one that isn't over yet, ends it.
-        const stretch = keep => {
-          const paths = [];
-          let points = [];
-          line.values.forEach((value, i) => {
-            if (value !== null && keep(i)) points.push([x(i), y(value)]);
-            if ((value === null || !keep(i) || i === count - 1) && points.length) { paths.push(points); points = []; }
-          });
-          return paths;
-        };
-        const finished = i => view.periods[i].complete;
-        if (single && fromZero) for (const points of stretch(finished)) if (points.length > 1) chart.append(s("path", { class: "area", fill: stroke, d: `M${points[0][0]},${y(0)}L${points.join("L")}L${points[points.length - 1][0]},${y(0)}Z` }));
-        for (const points of stretch(i => true)) if (points.length > 1) chart.append(s("path", { class: "line unfinished", stroke, d: `M${points.join("L")}` }));
-        for (const points of stretch(finished)) chart.append(points.length > 1 ? s("path", { class: "line", stroke, d: `M${points.join("L")}` }) : s("circle", { class: "dot", r: 4, cx: points[0][0], cy: points[0][1], fill: stroke }));
-        if (single && lastIndex >= 0) {
-          chart.append(s("circle", { class: "dot", r: 5, cx: x(lastIndex), cy: y(line.values[lastIndex]), fill: stroke }));
-          if (lastIndex === count - 1) chart.append(s("text", { class: "strong", x: x(lastIndex) + 9, y: y(line.values[lastIndex]), "dominant-baseline": "central", style: { fontWeight: 600 } }, endText));
-        }
-      }
-    }
-
     const cross = s("g", { style: { pointerEvents: "none" } });
     let current = -1;
     const show = (i, clientX, clientY) => {
       current = i;
-      const period = view.periods[i];
-      cross.replaceChildren(...(isColumns ? [] : [s("line", { class: "cross", x1: x(i), x2: x(i), y1: plotTop, y2: plotTop + plotHeight })]),
-        ...(isColumns ? [] : view.series.filter(l => l.values[i] !== null).map(l => s("circle", { class: "dot", r: 5, cx: x(i), cy: y(l.values[i]), fill: single ? "var(--accent)" : color(l.slot) }))));
-      columns.forEach((column, k) => { column.style.filter = k === i ? "brightness(1.12)" : ""; });
-      const rows = view.series.map(l => ({ color: single ? null : color(l.slot), value: exact(l.values[i], visual.unit), name: l.name, order: l.values[i] ?? -Infinity }));
-      if (!single) rows.sort((a, b) => b.order - a.order);
-      const notes = period.complete ? [] : [{ value: "Not complete:", name: i === count - 1 ? `data until ${dateText(view.last, { day: "numeric", month: "short", year: "numeric" })}` : "the data starts later" }];
-      showTooltip(clientX, clientY, periodText(period.start, view.unit), [...rows, ...notes]);
+      const period = view.periods[i], notes = period.complete ? [] : [{ value: "Not complete:", name: i === count - 1 ? `data until ${dateText(view.last, { day: "numeric", month: "short", year: "numeric" })}` : "the data starts later" }];
+      cross.replaceChildren(...mark(i, { x, y, line: s("line", { class: "cross", x1: x(i), x2: x(i), y1: plotTop, y2: plotTop + plotHeight }) }));
+      showTooltip(clientX, clientY, periodText(period.start, view.unit), [...tooltipRows(i), ...notes]);
     };
-    const hide = () => { cross.replaceChildren(); columns.forEach(column => { column.style.filter = ""; }); hideTooltip(); };
+    const hide = () => { cross.replaceChildren(); mark(-1, { x, y }); hideTooltip(); };
     const zoom = i => {
       if (!view.canZoom || i < 0) return;
       selection.range = [view.periods[i].start, nextPeriod(view.periods[i].start, view.unit) - 1];
@@ -706,21 +858,139 @@ if (typeof document !== "undefined") (() => {
       const box = chart.getBoundingClientRect(), position = (event.clientX - box.left) * width / box.width - left;
       return Math.max(0, Math.min(count - 1, isColumns || count === 1 ? Math.floor(position / band) : Math.round(position / plotWidth * (count - 1))));
     };
-    chart.append(cross, s("rect", {
-      x: left - 8, y: 0, width: plotWidth + 16, height: height - 6, fill: "transparent", style: { cursor: view.canZoom ? "zoom-in" : "default" },
-      onpointermove: event => show(nearest(event), event.clientX, event.clientY), onpointerleave: hide, onclick: event => zoom(nearest(event)),
-    }));
-    chart.addEventListener("keydown", event => {
-      const move = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-      if (event.key === "Enter") zoom(current);
-      if (event.key === "Escape") hide();
-      if (!move) return;
-      event.preventDefault();
-      const i = Math.max(0, Math.min(count - 1, current < 0 ? (move > 0 ? 0 : count - 1) : current + move)), box = chart.getBoundingClientRect();
-      show(i, box.left + x(i) * box.width / width, box.top + 20);
+    // Called when everything is drawn, so that the pointer finds what lies on top.
+    const finish = () => {
+      chart.append(cross, s("rect", {
+        x: left - 8, y: 0, width: plotWidth + 16, height: height - 6, fill: "transparent", style: { cursor: view.canZoom ? "zoom-in" : "default" },
+        onpointermove: event => show(nearest(event), event.clientX, event.clientY), onpointerleave: hide, onclick: event => zoom(nearest(event)),
+      }));
+      chart.addEventListener("keydown", event => {
+        const move = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+        if (event.key === "Enter") zoom(current);
+        if (event.key === "Escape") hide();
+        if (!move) return;
+        event.preventDefault();
+        const i = Math.max(0, Math.min(count - 1, current < 0 ? (move > 0 ? 0 : count - 1) : current + move)), box = chart.getBoundingClientRect();
+        show(i, box.left + x(i) * box.width / width, box.top + 20);
+      });
+      chart.addEventListener("blur", hide);
+      return chart;
+    };
+    return { chart, x, y, left, plotTop, plotHeight, plotWidth, band, finish };
+  }
+
+  // The line that should be reached, with its number.
+  function goalLine(goal, unit, from, to, y) {
+    const text = `Goal ${format(goal, unit, true)}`;
+    return [s("line", { class: "goal", x1: from, x2: to, y1: y, y2: y }), s("text", { class: "strong halo", x: to, y: y - 6, "text-anchor": "end" }, text)];
+  }
+  const twoTimes = view => view.before ? [h("ul", { class: "legend" }, [["var(--accent)", "Current"], ["var(--rest)", "A year before"]].map(([background, name]) => h("li", {}, h("span", {}, h("i", { class: "key", style: { background } }), name))))] : [];
+
+  function drawTime(view, visual, width, key) {
+    const single = view.series.length === 1 && view.series[0].name === null, isColumns = visual.type === "columns", before = view.before ?? [];
+    const values = [...view.series.flatMap(line => line.values), ...before, visual.goal].filter(v => v !== null && v !== undefined), count = view.periods.length;
+    const fromZero = isColumns || view.isChange || isAdditive(visual.measures[0]) || visual.measures[0].kind === "different";
+    const lowest = Math.min(...values), highest = Math.max(...values);
+    const ticks = niceTicks(fromZero ? Math.min(0, lowest) : lowest, fromZero ? Math.max(0, highest) : highest);
+    const bottom = ticks[0], top = ticks[ticks.length - 1];
+    const lastIndex = single ? view.series[0].values.findLastIndex((v, i) => v !== null && view.periods[i].complete) : -1;
+    const endText = single && !isColumns && lastIndex >= 0 ? format(view.series[0].values[lastIndex], visual.unit, true) : null;
+    const columns = [];
+    const frame = timeFrame(view, visual, width, key, ticks, {
+      isColumns, room: endText && lastIndex === count - 1 ? textWidth(endText, 12, 600) : 0,
+      tooltipRows: i => {
+        const rows = view.series.map(l => ({ color: single ? null : color(l.slot), value: exact(l.values[i], visual.unit), name: l.name, order: l.values[i] ?? -Infinity }));
+        if (!single) rows.sort((a, b) => b.order - a.order);
+        const now = view.series[0].values[i], old = before[i];
+        if (old !== null && old !== undefined) rows.push({ value: exact(old, visual.unit), name: `a year before${now !== null && old ? `, ${changeText(now, old, visual.unit)}` : ""}` });
+        return rows;
+      },
+      mark: (i, { x, y, line }) => {
+        columns.forEach((column, k) => { column.style.filter = k === i ? "brightness(1.12)" : ""; });
+        return i < 0 || isColumns ? [] : [line, ...view.series.filter(l => l.values[i] !== null).map(l => s("circle", { class: "dot", r: 5, cx: x(i), cy: y(l.values[i]), fill: single ? "var(--accent)" : color(l.slot) }))];
+      },
     });
-    chart.addEventListener("blur", hide);
-    return single ? [chart] : [legend(view.series, visual.by[1].dim, true), chart];
+    const { chart, x, y, left, plotWidth, band } = frame;
+    // Consecutive points form a stretch; a period without data, or one that isn't over yet, ends it.
+    const stretch = (line, keep) => {
+      const paths = [];
+      let points = [];
+      line.forEach((value, i) => {
+        if (value !== null && keep(i)) points.push([x(i), y(value)]);
+        if ((value === null || !keep(i) || i === count - 1) && points.length) { paths.push(points); points = []; }
+      });
+      return paths;
+    };
+
+    if (isColumns) {
+      const thickness = Math.min(24, Math.max(1, band - 2));
+      view.series[0].values.forEach((value, i) => {
+        if (value === null) return;
+        const column = s("path", { d: columnPath(x(i), y(Math.max(bottom, Math.min(0, top))), y(value), thickness), fill: "var(--accent)" });
+        if (!view.periods[i].complete) column.classList.add("unfinished");
+        columns[i] = column;
+        chart.append(column);
+      });
+      before.forEach((value, i) => { if (value !== null) chart.append(s("line", { class: "earlier", x1: x(i) - thickness / 2 - 2, x2: x(i) + thickness / 2 + 2, y1: y(value), y2: y(value) })); });
+    } else {
+      for (const points of stretch(before, () => true)) chart.append(s("path", { class: "line", stroke: "var(--rest)", d: `M${points.join("L")}` }));
+      for (const line of view.series) {
+        const stroke = single ? "var(--accent)" : color(line.slot), finished = i => view.periods[i].complete;
+        if (single && fromZero && !view.before) for (const points of stretch(line.values, finished)) if (points.length > 1) chart.append(s("path", { class: "area", fill: stroke, d: `M${points[0][0]},${y(0)}L${points.join("L")}L${points[points.length - 1][0]},${y(0)}Z` }));
+        for (const points of stretch(line.values, () => true)) if (points.length > 1) chart.append(s("path", { class: "line unfinished", stroke, d: `M${points.join("L")}` }));
+        for (const points of stretch(line.values, finished)) chart.append(points.length > 1 ? s("path", { class: "line", stroke, d: `M${points.join("L")}` }) : s("circle", { class: "dot", r: 4, cx: points[0][0], cy: points[0][1], fill: stroke }));
+        if (single && lastIndex >= 0) {
+          chart.append(s("circle", { class: "dot", r: 5, cx: x(lastIndex), cy: y(line.values[lastIndex]), fill: stroke }));
+          if (lastIndex === count - 1) chart.append(s("text", { class: "strong", x: x(lastIndex) + 9, y: y(line.values[lastIndex]), "dominant-baseline": "central", style: { fontWeight: 600 } }, endText));
+        }
+      }
+    }
+    if (visual.goal !== null && visual.goal !== undefined) chart.append(...goalLine(visual.goal, visual.unit, left, left + plotWidth, y(visual.goal)));
+    frame.finish();
+    return single ? [...twoTimes(view), chart] : [legend(view.series, visual.by[1].dim, true), chart];
+  }
+
+  // Parts on top of each other for every period: as columns, as areas, or as shares of 100%.
+  function drawStackedTime(view, visual, width, key) {
+    const isShare = visual.type === "share", isArea = visual.type === "area", unit = isShare ? "%" : visual.unit, count = view.periods.length;
+    const sums = view.periods.map((_p, i) => view.series.reduce((sum, l) => sum + Math.max(0, l.values[i] ?? 0), 0));
+    const part = (line, i) => { const value = line.values[i] ?? 0; return isShare ? (sums[i] ? Math.max(0, value) / sums[i] : 0) : isArea ? Math.max(0, value) : value; };
+    const lows = view.periods.map((_p, i) => view.series.reduce((sum, l) => sum + Math.min(0, part(l, i)), 0)), highs = view.periods.map((_p, i) => view.series.reduce((sum, l) => sum + Math.max(0, part(l, i)), 0));
+    const ticks = isShare ? [0, 0.25, 0.5, 0.75, 1] : niceTicks(Math.min(0, ...lows), Math.max(0, ...highs)), groups = [];
+    const frame = timeFrame(view, visual, width, key, ticks, {
+      isColumns: !isArea, unit,
+      tooltipRows: i => [...view.series].reverse().filter(l => l.values[i]).map(l => ({ color: color(l.slot), value: exact(l.values[i], visual.unit), name: `${l.name}${sums[i] ? `, ${percent(Math.max(0, l.values[i]) / sums[i] * 100)}` : ""}` })),
+      mark: (i, { line }) => { groups.forEach((group, k) => { group.style.filter = k === i ? "brightness(1.12)" : ""; }); return i < 0 || !isArea ? [] : [line]; },
+    });
+    const { chart, x, y, band } = frame;
+    if (isArea) {
+      const level = view.periods.map(() => 0);
+      for (const line of view.series) {
+        const base = [...level];
+        view.periods.forEach((_p, i) => { level[i] += part(line, i); });
+        chart.append(s("path", { class: "layer", fill: color(line.slot), d: `M${level.map((v, i) => `${x(i)},${y(v)}`).join("L")}L${base.map((v, i) => `${x(i)},${y(v)}`).reverse().join("L")}Z` }));
+      }
+      // What isn't complete yet is paler, as in the other charts.
+      view.periods.forEach((period, i) => { if (!period.complete && count > 1) { const [a, b] = i === 0 ? [x(0), x(1)] : [x(i - 1), x(i)]; chart.append(s("rect", { class: "veil", x: a, y: 0, width: b - a, height: y(ticks[0]) - 1 })); } });
+    } else {
+      const thickness = Math.min(30, Math.max(1, band - 3));
+      view.periods.forEach((period, i) => {
+        const group = s("g", { class: period.complete ? null : "unfinished" });
+        for (const sign of [1, -1]) {
+          const filled = view.series.filter(l => part(l, i) * sign > 0);
+          let level = 0;
+          filled.forEach((line, n) => {
+            const next = level + part(line, i), isLast = n === filled.length - 1, gap = isLast ? 0 : Math.min(1.5, Math.abs(y(next) - y(level)) / 3) * sign;
+            group.append(s("path", { fill: color(line.slot), d: isLast ? columnPath(x(i), y(level), y(next), thickness) : `M${x(i) - thickness / 2},${y(level)}V${y(next) + gap}H${x(i) + thickness / 2}V${y(level)}Z` }));
+            level = next;
+          });
+        }
+        groups[i] = group;
+        chart.append(group);
+      });
+    }
+    frame.finish();
+    return [legend(view.series, visual.by[1].dim, false), chart];
   }
 
   function drawShare(view, visual, width, key) {
@@ -734,13 +1004,16 @@ if (typeof document !== "undefined") (() => {
         s("rect", { x, y: 0, width: size, height: 24, fill: "transparent" }),
         s("rect", { x, y: 8, width: size, height: 8, rx: i === 0 || i === parts.length - 1 ? 4 : 1, fill: color(part.slot) }));
     });
-    const rows = parts.map(part => {
+    return [s("svg", { viewBox: `0 0 ${width} 24`, height: 24, "aria-hidden": "true" }, blocks), partsTable(view, parts, visual, key, view.whole)];
+  }
+
+  function partsTable(view, parts, visual, key, whole) {
+    return h("table", { class: "parts" }, h("tbody", {}, parts.map(part => {
       const name = [h("i", { style: { background: color(part.slot) } }), part.name];
       return h("tr", {}, h("td", {}, part.code === null ? h("span", { class: "named" }, name) : h("button", {
         type: "button", class: "named", "data-key": `${key}/${part.code}`, "aria-pressed": String(isPicked(view.dim, part.code)), onclick: () => togglePick(view.dim, part.code),
-      }, name)), h("td", {}, format(part.value, visual.unit, true)), h("td", {}, percent(part.value / view.whole * 100)));
-    });
-    return [s("svg", { viewBox: `0 0 ${width} 24`, height: 24, "aria-hidden": "true" }, blocks), h("table", { class: "parts" }, h("tbody", {}, rows))];
+      }, name)), h("td", {}, format(part.value, visual.unit, true)), h("td", {}, percent(part.value / whole * 100)));
+    })));
   }
 
   function drawHeat(view, visual) {
@@ -759,22 +1032,159 @@ if (typeof document !== "undefined") (() => {
     ))];
   }
 
+  // Groups as columns, for a few of them or for an order such as the days of the week.
+  function drawColumnGroups(view, visual, width, key) {
+    const rows = view.groups, goal = visual.goal ?? null, plotTop = 20, plotHeight = 190, values = [...rows.flatMap(r => [r.value, r.before ?? 0]), goal ?? 0];
+    const ticks = niceTicks(Math.min(0, ...values), Math.max(0, ...values)), bottom = ticks[0], top = ticks[ticks.length - 1];
+    const left = Math.max(...ticks.map(t => textWidth(format(t, visual.unit, true)))) + 10, band = Math.max(4, (width - left - 4) / rows.length), thickness = Math.min(38, band * 0.68), height = plotTop + plotHeight + 26;
+    const x = i => left + band * (i + 0.5), y = value => plotTop + (top - value) / (top - bottom) * plotHeight, fits = rows.every(r => textWidth(format(r.value, visual.unit, true)) < band - 4);
+    const drawn = rows.map((row, i) => {
+      const readout = () => [{ value: exact(row.value, visual.unit), name: view.whole ? `${percent(row.value / view.whole * 100)} of all` : null }, ...(row.before === null || row.before === undefined ? [] : [{ value: exact(row.before, visual.unit), name: `a year before${row.before ? `, ${changeText(row.value, row.before, visual.unit)}` : ""}` }])];
+      const group = s("g", { ...pickable(`${key}/${row.code}`, `${row.name}: ${exact(row.value, visual.unit)}`, isPicked(view.dim, row.code), () => togglePick(view.dim, row.code)), ...tooltipEvents(row.name, readout) },
+        s("rect", { class: "hit", x: x(i) - band / 2, y: 0, width: band, height, rx: 4, fill: "transparent" }), s("path", { class: "mark", d: columnPath(x(i), y(0), y(row.value), thickness), fill: "var(--accent)" }),
+        row.before === null || row.before === undefined ? null : s("line", { class: "earlier", x1: x(i) - thickness / 2 - 3, x2: x(i) + thickness / 2 + 3, y1: y(row.before), y2: y(row.before) }),
+        fits ? s("text", { class: "number", x: x(i), y: row.value < 0 ? y(row.value) + 14 : Math.min(y(row.value), y(row.before ?? row.value)) - 6, "text-anchor": "middle" }, format(row.value, visual.unit, true)) : null,
+        s("text", { class: "strong", x: x(i), y: plotTop + plotHeight + 18, "text-anchor": "middle" }, shorten(row.name, band - 4)));
+      if (row.faded) group.classList.add("faded");
+      return group;
+    });
+    const grid = ticks.map(tick => [s("line", { class: tick === 0 ? "axis" : "grid", x1: left, x2: width, y1: y(tick), y2: y(tick) }), s("text", { class: "number", x: left - 8, y: y(tick), "text-anchor": "end", "dominant-baseline": "central" }, format(tick, visual.unit, true))]);
+    return [s("svg", { viewBox: `0 0 ${width} ${height}`, height }, grid, drawn, goal === null ? null : goalLine(goal, visual.unit, left, width, y(goal)))];
+  }
+
+  function drawDonut(view, visual, width, key) {
+    const parts = view.parts.filter(p => p.value > 0).sort((a, b) => (a.code === null) - (b.code === null) || b.value - a.value), whole = parts.reduce((sum, p) => sum + p.value, 0), size = Math.min(200, width), r = size / 2, inner = r * 0.62;
+    const at = (turn, radius) => `${r + radius * Math.sin(turn * 2 * Math.PI)},${r - radius * Math.cos(turn * 2 * Math.PI)}`;
+    let turn = 0;
+    const arcs = parts.map(part => {
+      const from = turn, share = part.value / whole, to = turn += Math.min(share, 0.99999), big = share > 0.5 ? 1 : 0;
+      const events = tooltipEvents(part.name, () => [{ color: color(part.slot), value: exact(part.value, visual.unit), name: `${percent(share * 100)} of all` }]), path = s("path", { class: "slice mark", fill: color(part.slot), d: `M${at(from, r)}A${r},${r} 0 ${big} 1 ${at(to, r)}L${at(to, inner)}A${inner},${inner} 0 ${big} 0 ${at(from, inner)}Z` });
+      return part.code === null ? s("g", events, path) : s("g", { ...pickable(`${key}/${part.code}`, `${part.name}: ${percent(share * 100)}`, isPicked(view.dim, part.code), () => togglePick(view.dim, part.code)), ...events }, path);
+    });
+    const ring = s("svg", { class: "ring", viewBox: `0 0 ${size} ${size}`, width: size, height: size, style: { width: `${size}px` } }, arcs,
+      s("text", { class: "strong middle", x: r, y: r - 2, "text-anchor": "middle" }, format(view.whole, visual.unit, true)), s("text", { x: r, y: r + 16, "text-anchor": "middle" }, "in all"));
+    return [h("div", { class: "ringed" }, ring, partsTable(view, parts, visual, key, view.whole))];
+  }
+
+  // Rectangles that are as big as their share, put together so that they stay as square as possible.
+  function drawTreemap(view, visual, width, key) {
+    const height = 270, groups = view.groups.filter(g => g.value > 0), rest = view.other && view.other.value > 0 ? [{ code: null, name: `${view.other.count} more`, value: view.other.value }] : [], items = [...groups].sort((a, b) => b.value - a.value).concat(rest), whole = items.reduce((sum, g) => sum + g.value, 0);
+    const [accent, surface] = ["--accent", "--surface"].map(name => getComputedStyle(document.documentElement).getPropertyValue(name).trim()), highest = items[0].value, boxes = [];
+    let x = 0, y = 0, w = width, t = height, left = items.map(g => ({ ...g, area: g.value / whole * width * height }));
+    const worst = (row, side) => { const sum = row.reduce((a, g) => a + g.area, 0); return Math.max(...row.map(g => Math.max(side * side * g.area / (sum * sum), sum * sum / (side * side * g.area)))); };
+    while (left.length) {
+      const side = Math.min(w, t), row = [left[0]];
+      while (row.length < left.length && worst([...row, left[row.length]], side) <= worst(row, side)) row.push(left[row.length]);
+      const deep = row.reduce((a, g) => a + g.area, 0) / side;
+      let along = 0;
+      for (const g of row) { const long = g.area / deep; boxes.push(w >= t ? { ...g, x, y: y + along, w: deep, h: long } : { ...g, x: x + along, y, w: long, h: deep }); along += long; }
+      if (w >= t) { x += deep; w -= deep; } else { y += deep; t -= deep; }
+      left = left.slice(row.length);
+    }
+    return [s("svg", { viewBox: `0 0 ${width} ${height}`, height }, boxes.map(g => {
+      const background = g.code === null ? mix(accent, surface, 0.12) : mix(accent, surface, 0.32 + 0.68 * g.value / highest), ink = contrast(background, "#ffffff") > contrast(background, "#0b0b0b") ? "#ffffff" : "#0b0b0b", room = g.w - 14;
+      const events = tooltipEvents(g.name, () => [{ value: exact(g.value, visual.unit), name: `${percent(g.value / whole * 100)} of all` }]);
+      const content = [s("rect", { class: "hit mark", x: g.x + 1, y: g.y + 1, width: Math.max(0, g.w - 2), height: Math.max(0, g.h - 2), rx: 3, fill: background }), room > 26 && g.h > 24 ? s("text", { x: g.x + 8, y: g.y + 18, style: { fill: ink, fontWeight: 600 } }, shorten(g.name, room)) : null, room > 26 && g.h > 42 ? s("text", { class: "number", x: g.x + 8, y: g.y + 34, style: { fill: ink } }, shorten(format(g.value, visual.unit, true), room)) : null];
+      if (g.code === null) return s("g", events, content);
+      const group = s("g", { ...pickable(`${key}/${g.code}`, `${g.name}: ${exact(g.value, visual.unit)}`, isPicked(view.dim, g.code), () => togglePick(view.dim, g.code)), ...events }, content);
+      if (g.faded) group.classList.add("faded");
+      return group;
+    }))];
+  }
+
+  // Steps that get smaller, such as visits, baskets and orders. Each one says how many are left of the first.
+  function drawFunnel(view, visual, width, key) {
+    const rows = view.groups.filter(g => g.value > 0), highest = Math.max(...rows.map(g => g.value)), first = rows[0]?.value, rowHeight = 46, thickness = 30, labelWidth = Math.min(width * 0.34, Math.max(...rows.map(g => textWidth(g.name)))) + 12, right = textWidth("100%") + 12, space = width - labelWidth - right, middle = labelWidth + space / 2, sizeOf = g => Math.max(3, g.value / highest * space);
+    return [s("svg", { viewBox: `0 0 ${width} ${rows.length * rowHeight}`, height: rows.length * rowHeight }, rows.map((g, i) => {
+      const y = i * rowHeight + 8, size = sizeOf(g), next = rows[i + 1], text = format(g.value, visual.unit, true), isInside = textWidth(text) < size - 12, steps = [{ value: exact(g.value, visual.unit), name: `${percent(g.value / first * 100)} of the first` }, ...(i ? [{ value: percent(g.value / rows[i - 1].value * 100), name: `of ${rows[i - 1].name}` }] : [])];
+      const group = s("g", { ...pickable(`${key}/${g.code}`, `${g.name}: ${exact(g.value, visual.unit)}`, isPicked(view.dim, g.code), () => togglePick(view.dim, g.code)), ...tooltipEvents(g.name, () => steps) },
+        s("rect", { class: "hit", x: 0, y: i * rowHeight, width, height: rowHeight, rx: 4, fill: "transparent" }), next ? s("path", { class: "link", d: `M${middle - size / 2},${y + thickness}L${middle - sizeOf(next) / 2},${y + rowHeight}H${middle + sizeOf(next) / 2}L${middle + size / 2},${y + thickness}Z` }) : null,
+        s("rect", { class: "mark", x: middle - size / 2, y, width: size, height: thickness, rx: 4, fill: "var(--accent)" }), s("text", { class: "strong", x: 0, y: y + thickness / 2, "dominant-baseline": "central" }, shorten(g.name, labelWidth - 12)),
+        s("text", { class: isInside ? "number on" : "number strong", x: isInside ? middle : middle + size / 2 + 6, y: y + thickness / 2, "text-anchor": isInside ? "middle" : "start", "dominant-baseline": "central" }, text), s("text", { class: "number", x: width, y: y + thickness / 2, "text-anchor": "end", "dominant-baseline": "central" }, percent(Math.round(g.value / first * 100))));
+      if (g.faded) group.classList.add("faded");
+      return group;
+    }))];
+  }
+
+  function drawWaterfall(view, visual, width, key) {
+    const steps = [...view.steps.map(step => ({ ...step, label: step.start === undefined ? step.name : periodText(step.start, view.unit), short: step.start === undefined ? step.name : axisText(step.start, view.unit)[0] || axisText(step.start, view.unit)[1] })), { label: "Total", short: "Total", value: view.whole, from: 0, to: view.whole, isTotal: true }];
+    const ticks = niceTicks(Math.min(0, ...steps.map(p => p.to)), Math.max(0, ...steps.map(p => p.to))), bottom = ticks[0], top = ticks[ticks.length - 1], plotTop = 20, plotHeight = 200, height = plotTop + plotHeight + 26, left = Math.max(...ticks.map(t => textWidth(format(t, visual.unit, true)))) + 10, band = (width - left - 4) / steps.length, thickness = Math.min(40, Math.max(2, band * 0.7));
+    const x = i => left + band * (i + 0.5), y = value => plotTop + (top - value) / (top - bottom) * plotHeight, every = Math.max(1, Math.ceil(Math.max(...steps.map(p => Math.min(70, textWidth(p.short)))) / Math.max(1, band - 4))), fits = steps.every(p => textWidth(format(p.value, visual.unit, true)) < band);
+    const drawn = steps.map((step, i) => {
+      const [a, b] = [y(step.from), y(step.to)], events = tooltipEvents(step.label, () => step.isTotal ? [{ value: exact(step.value, visual.unit) }] : [{ value: `${step.value > 0 ? "+" : ""}${exact(step.value, visual.unit)}` }, { value: exact(step.to, visual.unit), name: "so far" }]);
+      const content = [s("rect", { class: "hit", x: x(i) - band / 2, y: 0, width: band, height, rx: 4, fill: "transparent" }), i < steps.length - 1 ? s("line", { class: "cross", x1: x(i), x2: x(i + 1), y1: b, y2: b }) : null, s("rect", { class: "mark", x: x(i) - thickness / 2, y: Math.min(a, b), width: thickness, height: Math.max(1, Math.abs(a - b)), rx: Math.min(3, thickness / 4), fill: step.isTotal ? "var(--ink-2)" : step.value < 0 ? "var(--series-2)" : "var(--accent)" }),
+        fits ? s("text", { class: "number", x: x(i), y: Math.min(a, b) - 6, "text-anchor": "middle" }, format(step.value, visual.unit, true)) : null, i % every === 0 || step.isTotal ? s("text", { class: "strong", x: x(i), y: plotTop + plotHeight + 18, "text-anchor": "middle" }, shorten(step.short, Math.max(24, band * every - 4))) : null];
+      if (step.code === undefined || step.code === null) return s("g", events, content);
+      const group = s("g", { ...pickable(`${key}/${step.code}`, `${step.label}: ${exact(step.value, visual.unit)}`, isPicked(view.dim, step.code), () => togglePick(view.dim, step.code)), ...events }, content);
+      if (step.faded) group.classList.add("faded");
+      return group;
+    });
+    const grid = ticks.map(tick => [s("line", { class: tick === 0 ? "axis" : "grid", x1: left, x2: width, y1: y(tick), y2: y(tick) }), s("text", { class: "number", x: left - 8, y: y(tick), "text-anchor": "end", "dominant-baseline": "central" }, format(tick, visual.unit, true))]);
+    const names = [["var(--accent)", "More"], ...(steps.some(p => !p.isTotal && p.value < 0) ? [["var(--series-2)", "Less"]] : []), ["var(--ink-2)", "Total"]];
+    return [h("ul", { class: "legend" }, names.map(([background, name]) => h("li", {}, h("span", {}, h("i", { style: { background } }), name)))), s("svg", { viewBox: `0 0 ${width} ${height}`, height }, grid, drawn)];
+  }
+
+  function drawScatter(view, visual, width, key) {
+    const names = visual.measures.map(m => measureLabel(data, m)), xs = view.points.map(p => p.x), ys = view.points.map(p => p.y), ticksOf = values => niceTicks(Math.min(...values) > 0 && Math.min(...values) < Math.max(...values) * 0.35 ? 0 : Math.min(...values), Math.max(...values));
+    const across = ticksOf(xs), up = ticksOf(ys), left = Math.max(...up.map(t => textWidth(format(t, visual.unit, true)))) + 10, plotTop = 24, plotHeight = 230, height = plotTop + plotHeight + 42, plotWidth = width - left - 14;
+    const x = value => left + (value - across[0]) / (across[across.length - 1] - across[0]) * plotWidth, y = value => plotTop + (up[up.length - 1] - value) / (up[up.length - 1] - up[0]) * plotHeight, taken = [];
+    const grid = [up.map(t => [s("line", { class: t === 0 ? "axis" : "grid", x1: left, x2: left + plotWidth, y1: y(t), y2: y(t) }), s("text", { class: "number", x: left - 8, y: y(t), "text-anchor": "end", "dominant-baseline": "central" }, format(t, visual.unit, true))]), across.map(t => s("text", { class: "number", x: x(t), y: plotTop + plotHeight + 18, "text-anchor": "middle" }, format(t, visual.unit, true)))];
+    const dots = [...view.points].reverse().map(p => {
+      const group = s("g", { ...pickable(`${key}/${p.code}`, `${p.name}: ${exact(p.x, visual.unit)}, ${exact(p.y, visual.unit)}`, isPicked(view.dim, p.code), () => togglePick(view.dim, p.code)), ...tooltipEvents(p.name, () => [{ value: exact(p.x, visual.unit), name: names[0] }, { value: exact(p.y, visual.unit), name: names[1] }]) }, s("circle", { class: "hit", cx: x(p.x), cy: y(p.y), r: 12, fill: "transparent" }), s("circle", { class: "dot mark", cx: x(p.x), cy: y(p.y), r: 5.5, fill: "var(--accent)" }));
+      if (p.faded) group.classList.add("faded");
+      return group;
+    });
+    // The names of those that stand out, as long as they don't cover each other.
+    for (const p of view.points) taken.push([x(p.x) - 5, y(p.y) - 5, x(p.x) + 5, y(p.y) + 5]);
+    const farthest = [...view.points].sort((p, q) => Math.max(q.x / (Math.max(...xs) || 1), q.y / (Math.max(...ys) || 1)) - Math.max(p.x / (Math.max(...xs) || 1), p.y / (Math.max(...ys) || 1))).slice(0, 12);
+    const labels = farthest.flatMap(p => { const name = shorten(p.name, 110), w = textWidth(name), isLeft = x(p.x) + 10 + w > left + plotWidth, from = isLeft ? x(p.x) - 10 - w : x(p.x) + 10, box = [from - 3, y(p.y) - 9, from + w + 3, y(p.y) + 9]; if (taken.some(o => box[0] < o[2] && o[0] < box[2] && box[1] < o[3] && o[1] < box[3])) return []; taken.push(box); return [s("text", { class: "strong", x: from, y: y(p.y), "dominant-baseline": "central", style: { pointerEvents: "none" } }, name)]; });
+    return [s("svg", { viewBox: `0 0 ${width} ${height}`, height }, grid, s("text", { x: 0, y: 10 }, `${names[1]} ↑`), s("text", { x: left + plotWidth, y: height - 4, "text-anchor": "end" }, `${names[0]} →`), dots, labels)];
+  }
+
+  function drawSpread(view, visual, width) {
+    const highest = Math.max(...view.bins.map(b => b.count)), ticks = niceTicks(0, highest).filter(Number.isInteger), top = ticks[ticks.length - 1], left = Math.max(...ticks.map(t => textWidth(format(t, null, true)))) + 10, plotTop = 26, plotHeight = 190, height = plotTop + plotHeight + 26, band = (width - left - 8) / view.bins.length;
+    const y = count => plotTop + (top - count) / top * plotHeight, low = view.bins[0].from, high = view.bins[view.bins.length - 1].to, x = value => left + (value - low) / (high - low) * band * view.bins.length, edges = [...view.bins.map(b => b.from), high], every = Math.max(1, Math.ceil((Math.max(...edges.map(e => textWidth(format(e, null, true)))) + 14) / band));
+    const bars = view.bins.map((bin, i) => s("g", tooltipEvents(`${exact(bin.from)} to ${exact(bin.to)}`, () => [{ value: bin.count.toLocaleString(), name: `rows, ${percent(bin.count / view.count * 100)}` }]), s("rect", { x: left + i * band, y: plotTop, width: band, height: plotHeight, fill: "transparent" }), bin.count ? s("path", { class: "mark", d: columnPath(left + (i + 0.5) * band, y(0), y(bin.count), Math.max(1, band - 2)), fill: "var(--accent)" }) : null));
+    return [s("svg", { viewBox: `0 0 ${width} ${height}`, height }, ticks.map(t => [s("line", { class: t === 0 ? "axis" : "grid", x1: left, x2: width - 8, y1: y(t), y2: y(t) }), s("text", { class: "number", x: left - 8, y: y(t), "text-anchor": "end", "dominant-baseline": "central" }, format(t, null, true))]), bars, edges.map((edge, i) => i % every ? null : s("text", { class: "number", x: x(edge), y: plotTop + plotHeight + 18, "text-anchor": "middle" }, format(edge, null, true))),
+      s("line", { class: "goal", x1: x(view.middle), x2: x(view.middle), y1: plotTop - 6, y2: plotTop + plotHeight }), s("text", { class: "strong", x: x(view.middle), y: plotTop - 12, "text-anchor": x(view.middle) > width * 0.8 ? "end" : x(view.middle) < width * 0.2 ? "start" : "middle" }, `Half are below ${format(view.middle, null, true)}`))];
+  }
+
+  function drawMatrix(view, visual, _width, key) {
+    const cell = (value, isSum) => h("td", { class: isSum ? "sum" : null }, value === null ? "" : exact(value, visual.unit)), name = row => view.unit ? periodText(row.code, view.unit) : h("button", { type: "button", "data-key": `${key}/${row.code}`, "aria-pressed": String(isPicked(view.dim, row.code)), onclick: () => togglePick(view.dim, row.code) }, row.name);
+    return [h("div", { class: "scroll" }, h("table", { class: "matrix" }, h("thead", {}, h("tr", {}, h("th", {}), view.columns.map(c => h("th", { scope: "col" }, c.name)), h("th", { scope: "col", class: "sum" }, "All"))),
+      h("tbody", {}, view.rows.map(row => h("tr", {}, h("th", { scope: "row" }, name(row)), row.values.map(value => cell(value, false)), cell(row.total, true))), h("tr", { class: "sum" }, h("th", { scope: "row" }, "All"), view.columns.map(c => cell(c.total, true)), cell(view.whole, true)))))];
+  }
+
   // The numbers of any view as rows and columns, for "Show as table" and for the table visual.
   function gridOf(view, visual) {
     const names = visual.measures.map(m => measureLabel(data, m)), unit = visual.unit;
+    if (view.kind === "spread") return { head: ["From", "To", "Rows"], rows: view.bins.map(b => ({ name: exact(b.from), key: b.from, values: [b.to, b.count], units: [null, null] })) };
+    if (view.kind === "scatter") return { head: [data.dims[view.dim].label, ...names], dim: view.dim, rows: view.points.map(p => ({ name: p.name, code: p.code, faded: p.faded, values: [p.x, p.y] })) };
+    if (view.kind === "waterfall") return { head: [view.unit ? view.unit.charAt(0).toUpperCase() + view.unit.slice(1) : data.dims[view.dim].label, names[0], "So far"], rows: view.steps.map(p => ({ name: p.name ?? periodText(p.start, view.unit), key: p.start, code: p.code, values: [p.value, p.to] })), total: { name: "Total", values: [view.whole] }, dim: view.unit ? undefined : view.dim };
+    if (view.kind === "matrix") return { head: ["", ...view.columns.map(c => c.name), "All"], rows: view.rows.map(r => ({ name: r.name ?? periodText(r.code, view.unit), key: view.unit ? r.code : undefined, code: view.unit ? null : r.code, values: [...r.values, r.total] })), total: { name: "All", values: [...view.columns.map(c => c.total), view.whole] }, dim: view.unit ? undefined : view.dim };
+    if (view.kind === "time" && view.before) {
+      return { head: [view.unit.charAt(0).toUpperCase() + view.unit.slice(1), names[0], "A year before"], rows: view.periods.map((p, i) => ({ name: periodText(p.start, view.unit) + (p.complete ? "" : " (not complete)"), key: p.start, values: [view.series[0].values[i], view.before[i]] })) };
+    }
     if (view.kind === "time") {
       const heads = view.series.map(l => l.name ?? names[0]);
       return { head: [view.unit.charAt(0).toUpperCase() + view.unit.slice(1), ...heads], rows: view.periods.map((p, i) => ({ name: periodText(p.start, view.unit) + (p.complete ? "" : " (not complete)"), key: p.start, values: view.series.map(l => l.values[i]) })) };
     }
     if (view.kind === "groups" || view.kind === "stacked") {
-      const label = data.dims[view.dim].label, rows = view.groups.map(g => ({ name: g.name, code: g.code, faded: g.faded, values: [g.value, ...(g.parts || [])] }));
+      const label = data.dims[view.dim].label, rows = view.groups.map(g => ({ name: g.name, code: g.code, faded: g.faded, values: [g.value, ...(g.parts || []), ...(view.ranges ? [g.before] : [])] }));
       if (view.other) rows.push({ name: `${view.other.count} more`, values: [view.other.value] });
       const total = view.whole === null ? null : { name: "Total", values: [view.whole] };
-      return { head: [label, names[0], ...(view.series || []).map(x => x.name)], rows, total, dim: view.dim };
+      return { head: [label, names[0], ...(view.series || []).map(x => x.name), ...(view.ranges ? ["A year before"] : [])], rows, total, dim: view.dim };
     }
     if (view.kind === "share") return { head: [data.dims[view.dim].label, names[0], "Share"], dim: view.dim, rows: view.parts.map(p => ({ name: p.name, code: p.code, values: [p.value, p.value / view.whole], units: [unit, "%"] })), total: { name: "Total", values: [view.whole] } };
     if (view.kind === "heat") return { head: ["", ...view.columns], rows: view.rows.map((name, r) => ({ name, values: view.cells[r] })) };
     const isTime = view.unit !== null;
+    if (view.columns) {
+      const units = view.columns.map(c => c.shows === "change" ? "%" : unit), heads = view.columns.map(c => c.shows === "before" ? "A year before" : c.shows === "change" && !visual.change ? "Change" : names[c.measure]);
+      return {
+        head: [isTime ? view.unit.charAt(0).toUpperCase() + view.unit.slice(1) : data.dims[view.dim].label, ...heads], changes: view.columns.map(c => c.shows === "change"), dim: isTime ? undefined : view.dim,
+        rows: view.groups.map(g => ({ name: isTime ? periodText(g.code, view.unit) + (g.complete ? "" : " (not complete)") : g.name, key: g.code, code: isTime ? null : g.code, faded: g.faded, values: g.values, units })), total: view.totals ? { name: "All", values: view.totals, units } : null,
+      };
+    }
     return {
       head: [isTime ? view.unit.charAt(0).toUpperCase() + view.unit.slice(1) : data.dims[view.dim].label, ...names], dim: isTime ? undefined : view.dim, hidden: view.hidden,
       rows: view.groups.map(g => ({ name: isTime ? periodText(g.code, view.unit) : g.name, key: g.code, code: isTime ? null : g.code, faded: g.faded, values: g.values })),
@@ -789,7 +1199,10 @@ if (typeof document !== "undefined") (() => {
       const [p, q] = sort.column === 0 ? [a.key ?? a.name, b.key ?? b.name] : [a.values[sort.column - 1] ?? -Infinity, b.values[sort.column - 1] ?? -Infinity];
       return (typeof p === "string" ? p.localeCompare(q) : p - q) * sort.direction;
     });
-    const cells = row => grid.head.slice(1).map((_head, i) => h("td", {}, row.values[i] === undefined ? "" : exact(row.values[i], row.units ? row.units[i] : visual.unit)));
+    // A quiet bar behind the numbers of a table shows at a glance where the big ones are.
+    const highest = grid.head.slice(1).map((_head, i) => visual.type === "table" && !grid.changes?.[i] && rows.length > 1 && rows.every(row => (row.values[i] ?? 0) >= 0) ? Math.max(...rows.map(row => row.values[i] ?? 0)) : 0);
+    const written = (row, i) => { const value = row.values[i], unit = row.units ? row.units[i] : visual.unit; return grid.changes?.[i] && value ? `${value > 0 ? "▲" : "▼"} ${percent(Math.abs(value) * 100)}` : exact(value, unit); };
+    const cells = row => grid.head.slice(1).map((_head, i) => h("td", { class: highest[i] && row !== grid.total ? "barred" : null, style: highest[i] && row !== grid.total ? { "--part": `${Math.round((row.values[i] ?? 0) / highest[i] * 100)}%` } : {} }, row.values[i] === undefined ? "" : written(row, i)));
     return [h("div", { class: "scroll" }, h("table", {},
       h("thead", {}, h("tr", {}, grid.head.map((name, column) => h("th", { scope: "col", "aria-sort": sort?.column === column ? (sort.direction > 0 ? "ascending" : "descending") : null }, h("button", {
         type: "button", onclick: () => {
@@ -806,29 +1219,39 @@ if (typeof document !== "undefined") (() => {
   function isEmpty(view) {
     if (view.kind === "time") return !view.series.length || !view.series.some(l => l.values.some(v => v !== null));
     if (view.kind === "share") return !view.whole;
-    if (view.kind === "heat") return !view.rows.length;
+    if (view.kind === "heat" || view.kind === "matrix") return !view.rows.length;
+    if (view.kind === "scatter") return !view.points.length;
+    if (view.kind === "spread") return !view.bins.length;
+    if (view.kind === "waterfall") return !view.steps.length;
     return !view.groups.length;
   }
 
+  const DRAWN_BY = { time: drawTime, groups: drawGroups, stacked: drawGroups, share: drawShare, heat: drawHeat, matrix: drawMatrix, scatter: drawScatter, spread: drawSpread, waterfall: drawWaterfall };
   function drawVisual(visual, key, width) {
     const view = viewOf(data, visual, selection), asTable = visual.type === "table" || state.tables.has(key);
+    if (visual.type === "text") return { view, content: [h("p", { class: "words" }, visual.words)] };
     if (isEmpty(view)) return { view, content: [h("p", { class: "empty" }, "No data for this selection.")] };
-    const draw = asTable ? drawGrid : { time: drawTime, groups: drawGroups, stacked: drawGroups, share: drawShare, heat: drawHeat }[view.kind];
-    return { view, content: draw(view, visual, width, key) };
+    const special = view.kind === "time" ? visual.by.length === 2 && visual.type !== "line" ? drawStackedTime : null : { donut: drawDonut, treemap: drawTreemap, funnel: drawFunnel, columns: drawColumnGroups }[visual.type];
+    return { view, content: (asTable ? drawGrid : special ?? DRAWN_BY[view.kind])(view, view.isChange ? { ...visual, unit: "%" } : visual, width, key) };
+  }
+
+  function rangeText([from, to]) {
+    const sameYear = new Date(from * DAY).getUTCFullYear() === new Date(to * DAY).getUTCFullYear();
+    return `${dateText(from, { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) })} to ${dateText(to, { day: "numeric", month: "short", year: "numeric" })}`;
   }
 
   function drawCard(visual, width) {
-    const view = viewOf(data, visual, selection), change = view.change;
+    const view = viewOf(data, visual, selection), change = view.change, goal = visual.goal ?? null;
     const parts = [h("p", { class: "label" }, titleOf(data, visual)), h("p", { class: "value", title: exact(view.value, visual.unit) }, format(view.value, visual.unit, true))];
+    if (goal) {
+      const reached = view.value === null ? 0 : view.value / goal, box = h("div", { class: "progress" }, h("i", { style: { width: `${Math.min(100, Math.max(0, reached * 100))}%` } }));
+      parts.push(box, h("p", { class: "change" }, h("b", {}, percent(reached * 100)), ` of the goal of ${format(goal, visual.unit, true)}`));
+    }
     if (change) {
-      const difference = change.value - change.valueBefore, arrow = difference > 0 ? "▲ " : difference < 0 ? "▼ " : "";
-      // From 28% to 27% is one point less, not 3.6% less.
-      const size = visual.unit === "%" ? `${(Math.abs(difference) * 100).toLocaleString(undefined, { maximumFractionDigits: 1 })} points`
-        : change.percent === null ? format(Math.abs(difference), visual.unit, true) : percent(Math.abs(change.percent));
       const short = { day: "numeric", month: "short" };
-      const when = view.unit === "week" ? `week of ${dateText(change.start, short)} vs ${dateText(change.startBefore, short)}`
+      const when = view.ranges ? `${rangeText(view.ranges.now)} vs the year before` : view.unit === "week" ? `week of ${dateText(change.start, short)} vs ${dateText(change.startBefore, short)}`
         : `${periodText(change.start, view.unit)} vs ${periodText(change.startBefore, view.unit)}`;
-      parts.push(h("p", { class: "change" }, h("b", {}, arrow + size), ` ${when}`));
+      parts.push(h("p", { class: "change" }, h("b", {}, changeText(change.value, change.valueBefore, visual.unit)), ` ${when}`));
     }
     const points = view.values.map((value, i) => [i, value]).filter(([i, value]) => value !== null && view.periods[i].complete).slice(-24);
     if (points.length >= 3) {
@@ -906,7 +1329,11 @@ if (typeof document !== "undefined") (() => {
 
   // ---------------------------------------------------------------- the page
 
-  const usualSize = visual => ({ line: "wide", columns: "wide", stacked: "half", heatmap: "half", table: "wide" })[visual.type] ?? "narrow";
+  function usualSize(visual) {
+    const isTime = visual.by[0]?.unit !== undefined, wide = isTime ? "wide" : "half";
+    return { line: "wide", area: "wide", columns: wide, waterfall: wide, share: isTime ? "wide" : "narrow", stacked: "half", heatmap: "half", matrix: "wide", table: "wide", donut: "half", treemap: "half", funnel: "half", scatter: "half", spread: "half", text: "full" }[visual.type] ?? "narrow";
+  }
+  const onPage = visual => (visual.page ?? 0) === state.page;
   const SIZES = ["narrow", "half", "wide", "full"], SPANS = { narrow: 4, half: 6, wide: 8, full: 12 };
 
   // The page has twelve columns. Tiles nobody gave a size are widened where a row would have a gap.
@@ -939,7 +1366,7 @@ if (typeof document !== "undefined") (() => {
   // Cards and charts are two separate rows, so "left" means the previous one of the same kind.
   function neighbor(index, step) {
     const isCard = data.visuals[index].type === "card";
-    for (let i = index + step; i >= 0 && i < data.visuals.length; i += step) if ((data.visuals[i].type === "card") === isCard) return i;
+    for (let i = index + step; i >= 0 && i < data.visuals.length; i += step) if (onPage(data.visuals[i]) && (data.visuals[i].type === "card") === isCard) return i;
     return -1;
   }
 
@@ -971,19 +1398,42 @@ if (typeof document !== "undefined") (() => {
     };
   }
 
+  // What a chart shows, as a file for Excel. Numbers are written the way every program reads them.
+  function saveNumbers(visual) {
+    const view = viewOf(data, visual, selection), grid = gridOf(view, visual), cell = value => { const text = value === null || value === undefined ? "" : String(value); return /[",;\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text; };
+    const lines = [grid.head, ...[...grid.rows, ...(grid.total ? [grid.total] : [])].map(row => [row.name, ...row.values])];
+    download(`${titleOf(data, visual, view.unit).replace(/[\\/:*?"<>|]+/g, " ").trim()}.csv`, `\ufeff${lines.map(line => line.map(cell).join(",")).join("\r\n")}\r\n`, "text/csv");
+  }
+
+  // The pages of a dashboard, like the sheets of a workbook.
+  function renderPages() {
+    const nav = page(".pages"), names = data.pages ?? [];
+    state.page = Math.max(0, Math.min(state.page, names.length - 1));
+    nav.hidden = !names.length && !state.editing;
+    const turn = to => { state.page = to; state.tables.clear(); state.sorts.clear(); render(); };
+    const add = () => { if (!names.length) { data.pages = ["Overview"]; for (const visual of data.visuals) visual.page = 0; } data.pages.push(`Page ${data.pages.length + 1}`); turn(data.pages.length - 1); page(".pages input")?.select(); };
+    // What was on a page that is removed moves to the one before it.
+    const remove = () => { const gone = state.page; data.pages.splice(gone, 1); for (const visual of data.visuals) if ((visual.page ?? 0) >= gone && (visual.page ?? 0) > 0) visual.page -= 1; if (data.pages.length < 2) { data.pages = []; for (const visual of data.visuals) visual.page = 0; } turn(Math.max(0, gone - 1)); };
+    nav.replaceChildren(...names.map((name, i) => state.editing && i === state.page ? h("input", { type: "text", value: name, maxlength: 60, "aria-label": "Name of this page", onchange: event => { data.pages[i] = event.target.value.trim() || name; render(); } })
+      : h("button", { type: "button", "aria-current": i === state.page ? "page" : null, "data-key": `page/${i}`, onclick: () => turn(i) }, name)),
+    ...(state.editing ? [h("button", { type: "button", class: "more", onclick: add }, sign("plus"), " Add a page"), names.length ? h("button", { type: "button", class: "more", onclick: remove }, "Remove this page") : ""] : []));
+  }
+
   function renderVisuals() {
     const cards = [], charts = [];
     data.visuals.forEach((visual, index) => {
+      if (!onPage(visual)) return;
       const key = `v${index}`, tools = h("div", { class: "tools" });
       if (visual.type === "card") {
         cards.push([visual, h("div", { class: "tile card", ...dragging(index) }, state.editing ? tools : null, h("div", { class: "body" }))]);
       } else {
-        const asTable = state.tables.has(key);
-        if (visual.type !== "table") tools.append(h("button", {
+        const asTable = state.tables.has(key), isText = visual.type === "text";
+        if (!isText) tools.append(h("button", { type: "button", class: "icon", "data-key": `${key}/save`, title: "Save these numbers for Excel", "aria-label": `Save these numbers for Excel: ${titleOf(data, visual)}`, onclick: () => saveNumbers(visual) }, sign("save")));
+        if (visual.type !== "table" && visual.type !== "matrix" && !isText) tools.append(h("button", {
           type: "button", class: "icon", "data-key": `${key}/table`, title: asTable ? "Show as chart" : "Show as table", "aria-label": `${asTable ? "Show as chart" : "Show as table"}: ${titleOf(data, visual)}`,
           onclick: () => { asTable ? state.tables.delete(key) : state.tables.add(key); render(); },
         }, sign(asTable ? "chart" : "table")));
-        const tile = h("figure", { class: "tile", ...dragging(index) }, h("div", { class: "head" }, h("div", {}, h("h2", {}), h("p", { class: "note" })), tools), h("div", { class: "body" }));
+        const tile = h("figure", { class: isText ? "tile text" : "tile", ...dragging(index) }, h("div", { class: "head" }, h("div", {}, h("h2", {}), h("p", { class: "note" })), tools), h("div", { class: "body" }));
         charts.push([visual, tile, key]);
       }
       if (state.editing) tools.append(...editTools(visual, index).filter(Boolean));
@@ -1001,6 +1451,7 @@ if (typeof document !== "undefined") (() => {
       tile.querySelector("h2").textContent = titleOf(data, visual, view.unit);
       const notes = [];
       if (view.kind === "time" && view.unit !== visual.by[0].unit) notes.push(`shown by ${view.unit}`);
+      if (view.ranges) notes.push(`${rangeText(view.ranges.now)}${visual.type === "table" ? "" : ", the marks show the same days a year before"}`);
       if (view.other) notes.push(`${view.other.count} more not shown${isAdditive(visual.measures[0]) ? `, ${format(view.other.value, visual.unit, true)} together` : ""}`);
       if (view.hidden) notes.push(`${view.hidden} more not shown`);
       if (view.kind === "time" && view.canZoom && !state.editing) notes.push(`click a ${view.unit} to zoom in`);
@@ -1013,6 +1464,7 @@ if (typeof document !== "undefined") (() => {
     hideTooltip();
     document.body.classList.toggle("editing", state.editing);
     renderHeader();
+    renderPages();
     renderFilters();
     renderVisuals();
     if (key) document.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
@@ -1118,14 +1570,19 @@ if (typeof document !== "undefined") (() => {
   }
 
   const KINDS = [["rows", "Number of rows"], ["total", "Total of"], ["average", "Average of"], ["lowest", "Lowest"], ["highest", "Highest"], ["different", "Number of different"]];
-  const TYPE_NAMES = { card: "Key figure", line: "Line", columns: "Columns", bars: "Bars", stacked: "Stacked bars", share: "Share of the whole", heatmap: "Heatmap", table: "Table" };
+  const TYPE_NAMES = {
+    card: "Key figure", line: "Line", area: "Areas on top of each other", columns: "Columns", bars: "Bars", stacked: "Stacked bars", share: "Share of the whole", donut: "Donut", treemap: "Treemap", funnel: "Funnel", waterfall: "Waterfall",
+    heatmap: "Heatmap", matrix: "Matrix with totals", table: "Table",
+  };
+  const FAMILIES = [["chart", "A number, chart or table"], ["scatter", "Two numbers against each other"], ["spread", "How the values of a column are spread"], ["text", "A note"]];
+  const OVER_TIME = [["", "As it is"], ["all", "Added up"], ["year", "Added up within each year"], ["smooth", "The average of the last 3"], ["change", "Its growth"]];
 
   function openEditor(index, kind = "chart") {
     const dialog = page(".editor"), isNew = index === null;
     const close = () => { dialog.close(); dialog.replaceChildren(); };
     const category = data.dims.findIndex(d => d.type === "category" && d.values.length > 1), usual = data.amounts.length ? { kind: data.amounts[0].usual, amount: 0 } : { kind: "rows" };
     const firstBy = category >= 0 ? [{ dim: category }] : data.date !== null ? [{ dim: data.date, unit: data.unit }] : [];
-    const draft = structuredClone(isNew ? { type: kind === "card" ? "card" : null, title: null, measures: [usual], by: kind === "card" ? [] : firstBy, top: null, unit: null, size: null } : data.visuals[index]);
+    const draft = structuredClone(isNew ? { type: kind === "card" ? "card" : null, title: null, measures: [usual], by: kind === "card" ? [] : firstBy, top: null, unit: null, size: null, page: state.page } : data.visuals[index]);
 
     // One measure: what is calculated, and from which column.
     function measureFields(measure, change) {
@@ -1137,36 +1594,76 @@ if (typeof document !== "undefined") (() => {
         measure.kind === "rows" ? null : h("select", { "aria-label": "Column", onchange: event => change(make(measure.kind, Number(event.target.value))) }, options(columns, measure.dim ?? measure.amount)));
     }
 
+    const familyOf = () => ["scatter", "spread", "text"].includes(draft.type) ? draft.type : "chart";
+    function choose(family) {
+      const plain = { versus: null, run: null, change: false, smooth: null, goal: null, top: null };
+      if (family === "text") Object.assign(draft, plain, { type: "text", words: draft.words ?? "", measures: [], by: [], unit: null });
+      else if (family === "spread") Object.assign(draft, plain, { type: "spread", measures: [{ kind: "total", amount: 0 }], by: [], unit: null });
+      else if (family === "scatter") Object.assign(draft, plain, { type: "scatter", measures: [0, Math.min(1, data.amounts.length - 1)].map(amount => ({ kind: data.amounts[amount].usual, amount })), by: [{ dim: category }] });
+      else Object.assign(draft, { type: null, measures: [usual], by: firstBy });
+      draw();
+    }
+
     function draw() {
+      const family = familyOf(), field = (label, ...content) => h("div", { class: "field" }, h("span", {}, label), content), ready = family !== "text" || draft.words.trim();
+      const possible = FAMILIES.filter(([name]) => name === "chart" || name === "text" || data.amounts.length && (name === "spread" ? !data.counts : category >= 0));
+      const start = [h("h2", {}, isNew ? "Add a visual" : "Edit this visual"), kind === "card" && isNew ? null : draft.type === "card" ? null : field("What kind", h("select", { "aria-label": "What kind", onchange: event => choose(event.target.value) }, options(possible, family)))];
+      const pages = data.pages?.length > 1 ? field("On the page", h("select", { "aria-label": "On the page", onchange: event => { draft.page = Number(event.target.value); } }, options(data.pages.map((name, i) => [i, name]), draft.page ?? 0))) : null;
+      const title = placeholder => field("Title", h("input", { type: "text", value: draft.title, placeholder, onchange: event => { draft.title = event.target.value.trim() || null; draw(); } }));
+      const ends = h("div", { class: "ends" }, h("button", { type: "button", class: "button main", disabled: !ready, onclick: () => { isNew ? data.visuals.push(draft) : data.visuals.splice(index, 1, draft); close(); render(); } }, isNew ? "Add" : "Apply"), h("button", { type: "button", class: "button", onclick: close }, "Cancel"));
+      if (family === "chart") return drawChartForm(start, field, [pages, ends]);
+
+      const redraw = action => value => { action(value); draw(); }, categories = data.dims.map((d, i) => [d, i]).filter(([d]) => d.type === "category" && d.values.length > 1).map(([d, i]) => [i, d.label]);
+      const fields = family === "text" ? [field("The note", h("textarea", { rows: 5, maxlength: 600, "aria-label": "The note", oninput: event => { draft.words = event.target.value; ends.firstChild.disabled = !draft.words.trim(); body.firstChild.textContent = draft.words; } }, draft.words))]
+        : family === "spread" ? [field("Of which column", h("select", { "aria-label": "Of which column", onchange: event => { draft.measures[0].amount = Number(event.target.value); draw(); } }, options(data.amounts.map((a, i) => [i, a.label]), draft.measures[0].amount))), title(titleOf(data, { ...draft, title: null }))]
+        : [field("To the right", measureFields(draft.measures[0], redraw(value => { draft.measures[0] = value; }))), field("Upwards", measureFields(draft.measures[1], redraw(value => { draft.measures[1] = value; }))), field("One dot for each", h("select", { "aria-label": "One dot for each", onchange: event => { draft.by = [{ dim: Number(event.target.value) }]; draw(); } }, options(categories, draft.by[0].dim))), title(titleOf(data, { ...draft, title: null }))];
+      const body = h("div", { class: "body" });
+      dialog.replaceChildren(h("form", { class: "form", method: "dialog", onsubmit: event => event.preventDefault() }, h("div", { class: "fields" }, start, fields, pages, ends),
+        h("div", { class: "preview" }, h("div", { class: family === "text" ? "tile text" : "tile" }, h("div", { class: "head" }, h("h2", {}, titleOf(data, draft))), body))));
+      body.replaceChildren(...drawVisual(draft, "preview", body.clientWidth).content);
+    }
+
+    function drawChartForm(start, field, last) {
       const dims = data.dims.map((d, i) => [d, i]), text = event => event.target.value.trim() || null;
       const types = possibleTypes(data, draft.measures, draft.by);
       if (!types.includes(draft.type)) draft.type = types[0];
       if (draft.type !== "table") draft.measures.length = 1;
-      const only = draft.measures[0], main = only.kind === "ratio" ? only.top : only, below = only.kind === "ratio" ? only.bottom : null;
+      // "a", "a - b", "a / c" and "(a - b) / c" can be put together here. Longer formulas are written in the layout.
+      const only = draft.measures[0], above = only.kind === "ratio" ? only.top : only, below = only.kind === "ratio" ? only.bottom : null, isPair = ["plus", "minus", "times"].includes(above.kind), main = isPair ? above.a : above, second = isPair ? above.b : null;
+      const isLong = [main, second, below].some(m => m && (PARTS_OF[m.kind] || m.kind === "number"));
+      const put = (a, kind, b, bottom) => { const upper = b ? { kind, a, b } : a; draft.measures[0] = bottom ? { kind: "ratio", top: upper, bottom } : upper; };
+      const isTime = draft.by.length === 1 && draft.by[0].unit !== undefined, adds = draft.measures.every(isAdditive), overTime = isTime && ["line", "columns", "table"].includes(draft.type), canCompare = data.date !== null && draft.by.length < 2 && ["card", "line", "columns", "bars", "table"].includes(draft.type), canAim = draft.by.length < 2 && ["card", "line", "columns", "bars"].includes(draft.type);
+      if (!overTime || !adds && draft.run) Object.assign(draft, { run: null, change: overTime && draft.change, smooth: overTime ? draft.smooth : null });
+      if (!canCompare) draft.versus = null;
+      if (!canAim) draft.goal = null;
+      const course = draft.change ? "change" : draft.smooth ? "smooth" : draft.run ?? "";
       const byValue = d => d ? `${d.dim}/${d.unit || ""}` : "";
       const byOf = value => { const [dim, unit] = value.split("/"); return value ? { dim: Number(dim), ...(unit ? { unit } : {}) } : null; };
       const firstChoices = [["", "Nothing, one number"], ...dims.flatMap(([d, i]) => d.type === "date" ? UNITS.slice(UNITS.indexOf(data.step)).map(unit => [`${i}/${unit}`, `${d.label}: ${unit}`]) : d.values.length > 1 ? [[`${i}/`, d.label]] : [])];
       const secondChoices = [["", "Nothing"], ...dims.filter(([d, i]) => d.type === "category" && d.values.length > 1 && i !== draft.by[0]?.dim).map(([d, i]) => [`${i}/`, d.label])];
-      const field = (label, ...content) => h("div", { class: "field" }, h("span", {}, label), content);
       const redraw = change => value => { change(value); draw(); };
 
       const preview = h("div", { class: "preview" }, h("div", { class: `tile${draft.type === "card" ? " card" : ""}` }, h("div", { class: "head" }, h("h2", {})), h("div", { class: "body" })));
       dialog.replaceChildren(h("form", { class: "form", method: "dialog", onsubmit: event => event.preventDefault() },
-        h("div", { class: "fields" },
-          h("h2", {}, isNew ? "Add a visual" : "Edit this visual"),
-          field(draft.type === "table" ? "Columns" : "What to show", draft.type === "table"
+        h("div", { class: "fields" }, start,
+          field(draft.type === "table" ? "Columns" : "What to show", draft.type !== "table" && isLong ? [h("p", { class: "formula" }, measureLabel(data, only)), h("button", { type: "button", class: "button", onclick: redraw(() => { draft.measures[0] = usual; }) }, "Choose something else")] : draft.type === "table"
             ? [...draft.measures.map((m, i) => h("div", { class: "pair" }, measureFields(m, redraw(value => { draft.measures[i] = value; })), draft.measures.length > 1 ? h("button", { type: "button", class: "icon", "aria-label": "Remove this column", onclick: redraw(() => draft.measures.splice(i, 1)) }, sign("close")) : null)),
               draft.measures.length < 6 ? h("button", { type: "button", class: "button", onclick: redraw(() => draft.measures.push({ kind: "rows" })) }, sign("plus"), " Add a column") : null]
-            : measureFields(main, redraw(value => { draft.measures[0] = below ? { kind: "ratio", top: value, bottom: below } : value; }))),
-          draft.type === "table" ? null : field("Divided by", below ? [measureFields(below, redraw(value => { draft.measures[0].bottom = value; })), h("button", { type: "button", class: "button", onclick: redraw(() => { draft.measures[0] = main; draft.unit = draft.unit === "%" ? null : draft.unit; }) }, "Don't divide")]
-            : h("button", { type: "button", class: "button", onclick: redraw(() => { draft.measures[0] = { kind: "ratio", top: main, bottom: { kind: "rows" } }; }) }, "Divide by something, for a rate or share")),
+            : [measureFields(main, redraw(value => put(value, above.kind, second, below))),
+              h("select", { "aria-label": "Calculate with a second number", onchange: event => { put(main, event.target.value, event.target.value ? second ?? structuredClone(usual) : null, below); draw(); } }, options([["", "and nothing else"], ["minus", "minus"], ["plus", "plus"], ["times", "times"]], isPair ? above.kind : "")),
+              second ? measureFields(second, redraw(value => put(main, above.kind, value, below))) : null]),
+          draft.type === "table" || isLong ? null : field("Divided by", below ? [measureFields(below, redraw(value => put(main, above.kind, second, value))), h("button", { type: "button", class: "button", onclick: redraw(() => { put(main, above.kind, second, null); draft.unit = draft.unit === "%" ? null : draft.unit; }) }, "Don't divide")]
+            : h("button", { type: "button", class: "button", onclick: redraw(() => put(main, above.kind, second, { kind: "rows" })) }, "Divide by something, for a rate or share")),
           field("For each", h("select", { "aria-label": "For each", onchange: event => { const by = byOf(event.target.value); draft.by = by ? [by, ...draft.by.slice(1).filter(d => d.dim !== by.dim)] : []; draw(); } }, options(firstChoices, byValue(draft.by[0])))),
           draft.by.length && draft.type !== "table" ? field("Split by", h("select", { "aria-label": "Split by", onchange: event => { const by = byOf(event.target.value); draft.by = by ? [draft.by[0], by] : [draft.by[0]]; draw(); } }, options(secondChoices, byValue(draft.by[1])))) : null,
           types.length > 1 ? field("Shown as", h("select", { "aria-label": "Shown as", onchange: event => { draft.type = event.target.value; draw(); } }, options(types.map(t => [t, TYPE_NAMES[t]]), draft.type))) : null,
-          ["bars", "stacked", "table"].includes(draft.type) && data.dims[draft.by[0].dim].type === "category" ? field("How many at most", h("input", { type: "number", min: 1, max: 500, placeholder: "10", value: draft.top, onchange: event => { draft.top = Math.max(1, Math.round(Number(event.target.value))) || null; draw(); } })) : null,
+          overTime ? field("Over time", h("select", { "aria-label": "Over time", onchange: event => { const chosen = event.target.value; Object.assign(draft, { run: ["all", "year"].includes(chosen) ? chosen : null, smooth: chosen === "smooth" ? 3 : null, change: chosen === "change" }); draw(); } }, options(OVER_TIME.filter(([name]) => adds || !["all", "year"].includes(name)), course))) : null,
+          canCompare ? h("label", { class: "field tick" }, h("input", { type: "checkbox", checked: Boolean(draft.versus), onchange: event => { draft.versus = event.target.checked ? "year" : null; draw(); } }), "Compare with last year") : null,
+          canAim ? field("Goal", h("input", { type: "number", step: "any", placeholder: "None", value: draft.goal === null || draft.goal === undefined ? null : draft.unit === "%" ? draft.goal * 100 : draft.goal, onchange: event => { const goal = Number(event.target.value); draft.goal = event.target.value === "" || !Number.isFinite(goal) ? null : draft.unit === "%" ? goal / 100 : goal; draw(); } })) : null,
+          ["bars", "columns", "stacked", "treemap", "matrix", "table"].includes(draft.type) && data.dims[draft.by[0].dim].type === "category" ? field("How many at most", h("input", { type: "number", min: 1, max: 500, placeholder: "10", value: draft.top, onchange: event => { draft.top = Math.max(1, Math.round(Number(event.target.value))) || null; draw(); } })) : null,
           field("Unit, such as € or kg (% for shares)", h("input", { type: "text", maxlength: 6, value: draft.unit, onchange: event => { draft.unit = text(event)?.replace(/\s/g, "") ?? null; draw(); } })),
           field("Title", h("input", { type: "text", value: draft.title, placeholder: titleOf(data, { ...draft, title: null }), onchange: event => { draft.title = text(event); draw(); } })),
-          h("div", { class: "ends" }, h("button", { type: "button", class: "button main", onclick: () => { isNew ? data.visuals.push(draft) : data.visuals.splice(index, 1, draft); close(); render(); } }, isNew ? "Add" : "Apply"), h("button", { type: "button", class: "button", onclick: close }, "Cancel"))),
+          last),
         preview));
       const body = preview.querySelector(".body");
       if (draft.type === "card") {

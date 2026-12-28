@@ -12,12 +12,15 @@ UNITS = tuple(PERIODS)
 MAX_PACKED_ROWS = 200_000
 MAX_SERIES = 5
 BLANK = "(blank)"
+# What can be written after a visual, and isn't there unless somebody writes it.
+NOTHING_MORE = {"top": None, "unit": None, "size": None, "versus": None, "run": None, "change": False, "smooth": None, "goal": None}
 EPOCH = pd.Timestamp("1970-01-01")
 
 VISUAL_HELP = (
     "Visuals look like: total amount | number of rows | average price by region | total amount by month | "
     "total amount by month and region | total amount by customer top 10 | total profit / total amount by month in % | "
-    "table of total amount, number of rows by region"
+    "(total sales - total cost) / total sales in % | total amount by month vs last year | total amount by month running within the year | "
+    "table of total amount, number of rows by region | scatter of total sales, total profit by customer | spread of amount"
 )
 AGGREGATES = {
     "total": "total", "sum of": "total", "sum": "total", "average": "average", "mean": "average",
@@ -25,11 +28,16 @@ AGGREGATES = {
 }
 AGGREGATE = re.compile(rf"({'|'.join(sorted(AGGREGATES, key=len, reverse=True))})\b\s*(?:of\s+)?(.+)", re.IGNORECASE)
 TYPES = {
-    "line": "line", "columns": "columns", "column": "columns", "bars": "bars", "bar": "bars", "stacked": "stacked",
-    "share": "share", "heatmap": "heatmap", "table": "table", "card": "card",
+    "line": "line", "lines": "line", "area": "area", "columns": "columns", "column": "columns", "bars": "bars", "bar": "bars", "stacked": "stacked",
+    "share": "share", "donut": "donut", "doughnut": "donut", "pie": "donut", "treemap": "treemap", "funnel": "funnel", "waterfall": "waterfall",
+    "heatmap": "heatmap", "matrix": "matrix", "table": "table", "card": "card",
 }
 SIZES = ("narrow", "half", "wide", "full")
 ADDITIVE = {"total", "rows"}
+# Only what adds up to a whole can be shown as parts of it.
+OF_A_WHOLE = {"share", "stacked", "area", "donut", "treemap", "funnel", "waterfall"}
+SIGNS = {"+": "plus", "plus": "plus", "-": "minus", "\u2212": "minus", "minus": "minus", "*": "times", "\u00d7": "times", "times": "times", "/": "ratio", "divided by": "ratio"}
+PARTS_OF = {"ratio": ("top", "bottom"), "plus": ("a", "b"), "minus": ("a", "b"), "times": ("a", "b")}
 
 # Only columns named like an amount are added up. An average is never nonsense, a total often
 # is: three people of 20 are not one of 60.
@@ -119,8 +127,30 @@ def _listing(columns):
     return ", ".join(str(c) for c in columns)
 
 
-def _read_measure(text, table):
-    """Takes "total amount" off the front. Returns (measure, rest)."""
+def read_measure(text, table):
+    """Takes "total amount" or "(total sales - total cost) / total sales" off the front. Returns (measure, rest)."""
+    return _read_chain(text, table, r"\+|-|\u2212|plus\b|minus\b", lambda t, _table: _read_chain(t, table, r"/|\*|\u00d7|times\b|divided by\b", _read_single))
+
+
+def _read_chain(text, table, signs, read_part):
+    """a + b - c, from the left to the right."""
+    measure, rest = read_part(text, table)
+    while match := re.match(rf"({signs})\s*(.+)", rest, re.IGNORECASE):
+        right, rest = read_part(match[2], table)
+        kind = SIGNS[match[1].lower()]
+        first, second = PARTS_OF[kind]
+        measure = {"kind": kind, first: measure, second: right}
+    return measure, rest
+
+
+def _read_single(text, table):
+    if text.startswith("("):
+        measure, rest = read_measure(text[1:].strip(), table)
+        if not rest.startswith(")"):
+            raise ValueError(f"A bracket in '{text}' isn't closed.")
+        return measure, rest[1:].strip()
+    if match := re.match(r"(\d+(?:\.\d+)?)(%)?(?![\w.])\s*(.*)", text):
+        return {"kind": "number", "value": float(match[1]) / (100 if match[2] else 1)}, match[3]
     if match := re.match(r"(?:number|count) of rows\b\s*(.*)", text, re.IGNORECASE):
         measure, rest = {"kind": "rows"}, match[1]
     elif match := re.match(r"number of (?:different|distinct|unique)\s+(.+)", text, re.IGNORECASE):
@@ -140,14 +170,10 @@ def _read_measure(text, table):
         raise ValueError(f"'{match[2]}' doesn't start with a column. The columns are: {_listing(table.columns)}.")
     else:
         raise ValueError(f"'{text}' couldn't be understood. {VISUAL_HELP}")
-
-    if divided := re.match(r"(?:/|divided by)\s*(.+)", rest):
-        bottom, rest = _read_measure(divided[1], table)
-        measure = {"kind": "ratio", "top": measure, "bottom": bottom}
     return measure, rest
 
 
-def _read_dimension(text, table, dates):
+def read_dimension(text, table, dates):
     """Takes "region", "month" or "month of ship_date" off the front. Returns (dimension, rest)."""
     if found := take_column(text, table.columns):
         column, rest = found
@@ -167,30 +193,75 @@ def _read_dimension(text, table, dates):
 
 
 def _is_additive(measure):
-    return measure["kind"] in ADDITIVE
+    """Whether the results of the parts add up to the result of the whole. A total does, and so does a
+    difference of two totals, or a total times 1.19."""
+    kind = measure["kind"]
+    if kind in ("plus", "minus"):
+        return _is_additive(measure["a"]) and _is_additive(measure["b"])
+    if kind in ("times", "ratio"):
+        first, second = (measure[part] for part in PARTS_OF[kind])
+        return second["kind"] == "number" and _is_additive(first) or kind == "times" and first["kind"] == "number" and _is_additive(second)
+    return kind in ADDITIVE
+
+
+def _has_data(measure):
+    return any(_has_data(measure[part]) for part in PARTS_OF[measure["kind"]]) if measure["kind"] in PARTS_OF else measure["kind"] != "number"
+
+
+def read_visuals(texts, table, dates):
+    """Reads several lines. "page: Details" begins a new page, and "text: ..." is a note. Returns (visuals,
+    names of the pages, [(line, why it doesn't fit)])."""
+    visuals, pages, problems = [], [], []
+    for text in texts:
+        if match := re.fullmatch(r"page:\s*(.+)", text.strip(), re.IGNORECASE):
+            if visuals and not pages:
+                pages.append("Overview")
+            pages.append(match[1].strip()[:60])
+            continue
+        try:
+            visuals.append({**parse_visual(text, table, dates), "page": max(len(pages) - 1, 0)})
+        except ValueError as e:
+            problems.append((text, str(e)))
+    return visuals, pages, problems
+
+
+def _read_spread(text, table, visual):
+    found = take_column(text, table.columns)
+    if found is None or not pd.api.types.is_numeric_dtype(table[found[0]]) or pd.api.types.is_bool_dtype(table[found[0]]):
+        raise ValueError(f"'{text}' doesn't start with a column that holds numbers. It is written like this: spread of amount")
+    if len(table) > MAX_PACKED_ROWS:
+        raise ValueError(f"The spread of a column can only be shown for files with up to {MAX_PACKED_ROWS:,} rows.")
+    if found[1] and not re.fullmatch(rf"(?:{'|'.join(SIZES)})", found[1], re.IGNORECASE):
+        raise ValueError(f"'{found[1]}' at the end of '{visual['text']}' couldn't be understood.")
+    return {**visual, "measures": [{"kind": "total", "column": found[0]}], "type": "spread", "size": found[1].lower() or None}
 
 
 def parse_visual(text, table, dates):
-    """Turns one written visual into {"text", "title", "type", "measures", "by", "top", "unit", "size"}."""
+    """Turns one written visual into {"text", "title", "type", "measures", "by", "top", "unit", "size"}, and
+    what it is compared with: "versus", "run", "change", "smooth" and "goal"."""
     text = text.strip()
     title, body = None, text
+    if match := re.match(r"text:\s*(.+)", text, re.IGNORECASE):
+        return {"text": text, "title": None, "type": "text", "words": match[1], "measures": [], "by": [], **NOTHING_MORE}
     if match := re.match(r"([^:\"]+):\s+(.+)", text):  # not the colon in "Unnamed: 0"
         title, body = match[1].strip(), match[2]
-    visual = {"text": text, "title": title, "by": [], "top": None, "unit": None, "size": None}
+    visual = {"text": text, "title": title, "by": [], **NOTHING_MORE}
 
-    is_table = re.match(r"table of\s+(.+)", body, re.IGNORECASE)
-    rest = is_table[1] if is_table else body
-    measure, rest = _read_measure(rest, table)
+    if match := re.match(r"(?:spread|distribution|histogram) of\s+(.+)", body, re.IGNORECASE):
+        return _read_spread(match[1], table, visual)
+    listed = re.match(r"(table|scatter) of\s+(.+)", body, re.IGNORECASE)
+    rest = listed[2] if listed else body
+    measure, rest = read_measure(rest, table)
     measures = [measure]
-    while rest.startswith(",") and is_table:
-        measure, rest = _read_measure(rest[1:].strip(), table)
+    while rest.startswith(",") and listed:
+        measure, rest = read_measure(rest[1:].strip(), table)
         measures.append(measure)
 
     if match := re.match(r"by\s+(.+)", rest, re.IGNORECASE):
-        dimension, rest = _read_dimension(match[1], table, dates)
+        dimension, rest = read_dimension(match[1], table, dates)
         visual["by"].append(dimension)
         while match := re.match(r"(?:and|,)\s+(.+)", rest, re.IGNORECASE):
-            dimension, rest = _read_dimension(match[1], table, dates)
+            dimension, rest = read_dimension(match[1], table, dates)
             visual["by"].append(dimension)
 
     wanted = None
@@ -199,6 +270,16 @@ def parse_visual(text, table, dates):
             visual["top"], rest = max(1, int(match[1])), match[2]
         elif match := re.match(rf"as\s+(?:an?\s+)?({'|'.join(TYPES)})\b(?:\s+chart)?\s*(.*)", rest, re.IGNORECASE):
             wanted, rest = TYPES[match[1].lower()], match[2]
+        elif match := re.match(r"as\s+(?:growth|change)\b\s*(.*)", rest, re.IGNORECASE):
+            visual["change"], rest = True, match[1]
+        elif match := re.match(r"(?:compared\s+(?:with|to)|versus|vs\.?)\s+(?:the\s+)?(?:last|previous|prior)\s+year\b\s*(.*)", rest, re.IGNORECASE):
+            visual["versus"], rest = "year", match[1]
+        elif match := re.match(r"running\b(?:\s+(within the year|per year))?\s*(.*)", rest, re.IGNORECASE):
+            visual["run"], rest = "year" if match[1] else "all", match[2]
+        elif match := re.match(r"smoothed(?:\s+over\s+(\d+))?\b\s*(.*)", rest, re.IGNORECASE):
+            visual["smooth"], rest = min(max(int(match[1] or 3), 2), 60), match[2]
+        elif match := re.match(r"(?:goal|target)\s+(-?\d[\d,]*(?:\.\d+)?)(%)?(?!\w)\s*(.*)", rest, re.IGNORECASE):
+            visual["goal"], rest = float(match[1].replace(",", "")) / (100 if match[2] else 1), match[3]
         elif match := re.match(r"in\s+(\S+)\s*(.*)", rest, re.IGNORECASE):
             visual["unit"], rest = match[1], match[2]
         elif match := re.match(rf"({'|'.join(SIZES)})\b\s*(.*)", rest, re.IGNORECASE):
@@ -206,9 +287,42 @@ def parse_visual(text, table, dates):
         else:
             raise ValueError(f"'{rest}' at the end of '{text}' couldn't be understood. {VISUAL_HELP}")
 
+    if not all(map(_has_data, measures)):
+        raise ValueError(f"'{text}' has nothing from the file in it. {VISUAL_HELP}")
     visual["measures"] = measures
-    visual["type"] = _pick_type(visual, "table" if is_table else wanted)
+    visual["type"] = _pick_type(visual, listed[1].lower() if listed else wanted)
+    _check_comparison(visual, dates)
     return visual
+
+
+def _check_comparison(visual, dates):
+    """Growth needs a time before it, and a goal something it can be drawn into."""
+    text, by, kind = visual["text"], visual["by"], visual["type"]
+    is_time = bool(by) and "unit" in by[0]
+    if (visual["run"] or visual["change"] or visual["smooth"]) and (not is_time or len(by) > 1 or kind not in ("line", "columns", "table")):
+        raise ValueError(f"'{text}' needs one thing after 'by', and that has to be a day, week, month, quarter or year, shown as a line, columns or a table.")
+    if visual["run"] and not all(map(_is_additive, visual["measures"])):
+        raise ValueError(f"'{text}' can't be a running total. Only totals and numbers of rows add up.")
+    if visual["versus"]:
+        if not dates:
+            raise ValueError("There is no date column in this file, so nothing can be compared with last year.")
+        if len(by) > 1 or kind not in ("card", "line", "columns", "bars", "table"):
+            raise ValueError(f"'{text}' can be compared with last year as one number, a line, columns, bars or a table, with at most one thing after 'by'.")
+    if visual["goal"] is not None and (len(by) > 1 or kind not in ("card", "line", "columns", "bars")):
+        raise ValueError(f"'{text}' can have a goal as one number, a line, columns or bars.")
+
+
+def possible_types(by, additive):
+    """What a visual can be shown as, the usual choice first. The page has the same rules."""
+    if not by:
+        return ["card"]
+    if "unit" in by[0]:
+        if len(by) == 1:
+            return ["line", "columns", *(["waterfall"] if additive else []), "table"]
+        return ["line", *(["columns", "area", "share"] if additive else []), "matrix"]
+    if len(by) == 1:
+        return ["bars", "columns", *(["share", "donut", "treemap", "funnel", "waterfall"] if additive else []), "table"]
+    return [*(["stacked"] if additive else []), "heatmap", "matrix"]
 
 
 def _pick_type(visual, wanted):
@@ -221,27 +335,15 @@ def _pick_type(visual, wanted):
     if times and by[0] is not times[0]:
         by.reverse()
     additive = all(map(_is_additive, visual["measures"]))
-
-    if not by:
-        natural = "card"
-    elif times:
-        natural = "line"
-    elif len(by) == 1:
-        natural = "bars"
-    else:
-        natural = "stacked" if additive else "heatmap"
-
-    possible = {
-        "card": {"card"},
-        "line": {"line", "columns", "table"} if len(by) == 1 else {"line"},
-        "bars": {"bars", "table", "share"} if additive else {"bars", "table"},
-        "stacked": {"stacked", "heatmap"},
-        "heatmap": {"heatmap"},
-    }[natural]
+    if wanted == "scatter":
+        if len(visual["measures"]) != 2 or len(by) != 1 or times:
+            raise ValueError(f"'{text}' needs two numbers and one thing after 'by'. It is written like this: scatter of total sales, total profit by customer")
+        return wanted
+    possible = possible_types(by, additive)
     if wanted is None:
-        return natural
+        return possible[0]
     if wanted not in possible:
-        why = " Only totals and numbers of rows add up to a whole." if wanted in ("share", "stacked") and not additive else ""
+        why = " Only totals and numbers of rows add up to a whole." if wanted in OF_A_WHOLE and not additive else ""
         raise ValueError(f"'{text}' can't be shown as {wanted}. It can be: {', '.join(sorted(possible))}.{why}")
     return wanted
 
@@ -250,10 +352,20 @@ def measure_label(measure):
     kind = measure["kind"]
     if kind == "rows":
         return "number of rows"
-    if kind == "ratio":
-        return f"{measure_label(measure['top'])} / {measure_label(measure['bottom'])}"
+    if kind == "number":
+        return f"{measure['value']:.12g}"
+    if kind in PARTS_OF:
+        sign = {"ratio": "/", "times": "*", "plus": "+", "minus": "-"}[kind]
+        first, second = (measure[part] for part in PARTS_OF[kind])
+        return f"{_in_brackets(first, kind, False)} {sign} {_in_brackets(second, kind, True)}"
     name = pretty(measure["column"])
     return f"number of different {_plural(name)}" if kind == "different" else f"{kind} {name}"
+
+
+def _in_brackets(measure, inside, is_second):
+    """a - (b + c) and (a + b) / c need them, a + b * c doesn't."""
+    needs = measure["kind"] in ("plus", "minus") and (inside in ("ratio", "times") or is_second) or measure["kind"] in ("ratio", "times") and inside in ("ratio", "times") and is_second
+    return f"({measure_label(measure)})" if needs else measure_label(measure)
 
 
 def dimension_label(dimension):
@@ -391,8 +503,17 @@ def evaluate(table, dates, measure, groups):
     if measure["kind"] == "ratio":
         top, bottom = (evaluate(table, dates, measure[part], groups) for part in ("top", "bottom"))
         return (top / bottom.where(bottom != 0)).dropna()
-    if measure["kind"] == "rows":
-        return table.groupby(keys, observed=True).size()
+    if measure["kind"] in PARTS_OF:
+        a, b = (evaluate(table, dates, measure[part], groups) for part in ("a", "b"))
+        if measure["kind"] == "times":
+            return (a * b).dropna()
+        # Where there is nothing to take away, the rest stays as it is.
+        index = a.index.union(b.index)
+        a, b = a.reindex(index).fillna(0), b.reindex(index).fillna(0)
+        return a + b if measure["kind"] == "plus" else a - b
+    if measure["kind"] in ("rows", "number"):
+        size = table.groupby(keys, observed=True).size()
+        return size if measure["kind"] == "rows" else pd.Series(measure["value"], index=size.index)
     column = dates.get(measure["column"], table[measure["column"]]) if measure["kind"] == "different" else (
         table[measure["column"]].astype(float))
     grouped = column.groupby(keys, observed=True)
@@ -404,9 +525,9 @@ def evaluate(table, dates, measure, groups):
 
 
 def _columns_of(measure):
-    if measure["kind"] == "ratio":
-        return _columns_of(measure["top"]) + _columns_of(measure["bottom"])
-    return [] if measure["kind"] == "rows" else [(measure["kind"], measure["column"])]
+    if measure["kind"] in PARTS_OF:
+        return [found for part in PARTS_OF[measure["kind"]] for found in _columns_of(measure[part])]
+    return [] if measure["kind"] in ("rows", "number") else [(measure["kind"], measure["column"])]
 
 
 def _short(number):
@@ -418,8 +539,7 @@ def pack(table, dates, visuals, filters, only_shown=False):
     ones: the categories, days and amounts of every row. Rows that only differ in amounts
     are put together if there are too many, with their sums, counts and extremes, which is
     still exact for every measure. only_shown leaves out every column no visual needs."""
-    timed = [d["column"] for v in visuals for d in v["by"] if "unit" in d]
-    main = timed[0] if timed else main_date(dates) if dates else None
+    main = page_date(visuals, dates)
     needed = [c for v in visuals for m in v["measures"] for c in _columns_of(m)]
     dimensions = [
         *([main] if main is not None else []), *filters, *(d["column"] for v in visuals for d in v["by"]),
@@ -455,8 +575,8 @@ def _splitters(visuals):
     """For every column that splits a chart into colors, the amount that chart adds up."""
     amounts = {}
     for visual in visuals:
-        measure = visual["measures"][0]
-        if (len(visual["by"]) == 2 or visual["type"] == "share") and measure["kind"] == "total":
+        measure = visual["measures"][0] if visual["measures"] else {"kind": None}
+        if (len(visual["by"]) == 2 or visual["type"] in ("share", "donut")) and measure["kind"] == "total":
             amounts.setdefault(visual["by"][-1]["column"], measure["column"])
     return amounts
 
@@ -535,8 +655,10 @@ def _series(codes, amount):
 
 def _describe_visual(visual, dates, lines):
     def measure_of(measure):
-        if measure["kind"] == "ratio":
-            return {"kind": "ratio", "top": measure_of(measure["top"]), "bottom": measure_of(measure["bottom"])}
+        if measure["kind"] in PARTS_OF:
+            return {"kind": measure["kind"], **{part: measure_of(measure[part]) for part in PARTS_OF[measure["kind"]]}}
+        if measure["kind"] == "number":
+            return dict(measure)
         if measure["kind"] == "different":
             return {"kind": "different", "dim": _position(lines["dims"], measure["column"])}
         if measure["kind"] == "rows":
@@ -549,7 +671,7 @@ def _describe_visual(visual, dates, lines):
             entry["unit"] = trend_unit(dates[dimension["column"]]) if dimension["unit"] == "auto" else dimension["unit"]
     return {
         "type": visual["type"], "title": visual["title"], "measures": [measure_of(m) for m in visual["measures"]],
-        "by": by, "top": visual["top"], "unit": visual["unit"], "size": visual["size"],
+        "by": by, "page": visual.get("page", 0), **{name: visual[name] for name in NOTHING_MORE}, **({"words": visual["words"]} if "words" in visual else {}),
     }
 
 
@@ -590,16 +712,78 @@ def _time_facts(table, dates, measure, dimension):
     return facts
 
 
-def visual_facts(visual, table, dates):
+def _over_time(table, dates, measure, column, unit):
+    return evaluate(table, dates, measure, [dates[column].dt.to_period(PERIODS[unit])])
+
+
+def _against_last_year(table, dates, measure, column, unit):
+    """The newest complete period next to the same one a year before."""
+    values, complete = _over_time(table, dates, measure, column, unit), set(complete_periods(dates[column], unit)[1])
+    steps = {"day": None, "week": 52, "month": 12, "quarter": 4, "year": 1}[unit]
+    for period in reversed([p for p in values.index if p in complete]):
+        before = (period.start_time - pd.DateOffset(years=1)).to_period("D") if steps is None else period - steps
+        if before in complete and before in values.index:
+            value, old = values[period], values[before]
+            return {"period": str(period), "value": value, "a_year_before": old, "percent_change": round((value - old) / abs(old) * 100, 2) if old else None}
+    return None
+
+
+def this_year(days):
+    """The days that categories are compared by: the newest year as far as it goes, and the same days a
+    year before."""
+    last = days.max()
+    first = pd.Timestamp(last.year, 1, 1)
+    return (first, last), (first - pd.DateOffset(years=1), last - pd.DateOffset(years=1))
+
+
+def _between(table, dates, column, span):
+    keep = dates[column].between(*span)
+    return table[keep], {c: d[keep] for c, d in dates.items()}
+
+
+def page_date(visuals, dates):
+    """The date that the filter at the top of the page is about."""
+    timed = [d["column"] for v in visuals for d in v["by"] if "unit" in d]
+    return timed[0] if timed else main_date(dates) if dates else None
+
+
+def tidy_facts(value):
+    """103979.70999999999 is 103979.71 for everybody who reads it."""
+    if isinstance(value, dict):
+        return {k: tidy_facts(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [tidy_facts(v) for v in value]
+    return _short(value) if isinstance(value, float) else value
+
+
+def visual_facts(visual, table, dates, main=None):
     """The main numbers of a visual, calculated from the data and not from the page, so the
     AI can say what the dashboard shows."""
+    facts, main = {"visual": visual["text"], "shown_as": visual["type"]}, main or (main_date(dates) if dates else None)
+    if visual["type"] == "text":
+        return facts
     measure, by = visual["measures"][0], visual["by"]
-    facts = {"visual": visual["text"], "shown_as": visual["type"]}
+    if visual["type"] == "spread":
+        values = table[measure["column"]].dropna()
+        return {**facts, "filled": len(values), "lowest": values.min(), "quarter_below": values.quantile(0.25), "middle": values.median(), "quarter_above": values.quantile(0.75), "highest": values.max()}
+    if visual["versus"] and by and "unit" in by[0]:
+        unit = by[0]["unit"] if by[0]["unit"] != "auto" else trend_unit(dates[by[0]["column"]])
+        facts["against_last_year"] = _against_last_year(table, dates, measure, by[0]["column"], unit)
+    elif visual["versus"]:
+        now, before = this_year(dates[main])
+        facts["days"], facts["days_a_year_before"] = ([str(day.date()) for day in span] for span in (now, before))
+        old = evaluate(*_between(table, dates, main, before), measure, [table[by[0]["column"]]] if by else [])
+        table, dates = _between(table, dates, main, now)
+        if not by:
+            value = evaluate(table, dates, measure, [])
+            value, old = (series.iloc[0] if len(series) else None for series in (value, old))
+            return {**facts, "value": value, "a_year_before": old, "percent_change": round((value - old) / abs(old) * 100, 2) if value is not None and old else None}
+        facts["a_year_before"] = {_named(k): v for k, v in old.sort_values(ascending=False).head(10).items()}
     if not by:
         whole = evaluate(table, dates, measure, [])
         facts["value"] = whole.iloc[0] if len(whole) else None
         if dates:
-            latest = _time_facts(table, dates, measure, {"column": main_date(dates), "unit": "auto"}).get("latest_complete")
+            latest = _time_facts(table, dates, measure, {"column": main, "unit": "auto"}).get("latest_complete")
             return {**facts, "latest_complete": latest}
         return facts
     if len(by) == 1 and "unit" in by[0]:

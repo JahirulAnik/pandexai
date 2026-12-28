@@ -68,7 +68,12 @@ jobs:
           node ../package/bin/pandex.js app --no-browser | tee opened.txt
           KEY=$(grep -o 'key=.*' opened.txt | cut -d= -f2 | tr -d '\r'); PORT=$(grep -o '127.0.0.1:[0-9]*' opened.txt | cut -d: -f2)
           curl -sf -H "Cookie: pandexai_$PORT=$KEY" "http://127.0.0.1:$PORT/api/state" | grep '"files"'
+          curl -sf -H "Cookie: pandexai_$PORT=$KEY" "http://127.0.0.1:$PORT/api/chat" | grep '"log"'
+          curl -sf -H "Cookie: pandexai_$PORT=$KEY" "http://127.0.0.1:$PORT/api/sql" | grep '"worksheets"'
+          printf 'region,amount\nNorth,5\nSouth,7\n' > sales.csv
+          curl -sf -H "Cookie: pandexai_$PORT=$KEY" -H "X-Pandexai: app" -d '{"query": "select sum(amount) as total from sales"}' "http://127.0.0.1:$PORT/api/sql/run" | grep '\[\[12\]\]'
           test "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/api/state")" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/api/chat")" = 403
           ls "Start PandexAI"*
           node ../package/bin/pandex.js app --stop | grep closed
 

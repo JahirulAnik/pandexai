@@ -122,6 +122,7 @@ console.log("PandexAI is ready. Inside your AI CLI, try:");
 console.log("  /pandex clean <file>             fix duplicates, blanks and formatting");
 console.log("  /pandex gather <file> <file>     combine files into one");
 console.log("  /pandex analyze <file>           trends, correlations, comparisons");
+console.log("  /pandex calculate <file>         one exact number, or a ranking");
 console.log("  /pandex validate <file>          check it against your rules");
 console.log("  /pandex compare <old> <new>      see what changed");
 console.log("  /pandex anomalies <file> ...     find what doesn't fit");
@@ -159,7 +160,8 @@ function openApp() {
     console.log(report.closed ? "PandexAI is closed." : "PandexAI wasn't open in this folder.");
     return;
   }
-  console.log(report.already_open ? "PandexAI was already open. Here it is again:" : "PandexAI is open in your browser. If you don't see it, open this address:");
+  const shown = options.includes("--no-browser") ? "PandexAI is running. Open this address:" : "PandexAI is open in your browser. If you don't see it, open this address:";
+  console.log(report.already_open ? "PandexAI was already open. Here it is again:" : shown);
   console.log(`  ${report.address}`);
   console.log(`Next time, double-click "${starter}" in this folder.`);
 }
