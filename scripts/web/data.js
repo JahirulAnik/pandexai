@@ -9,6 +9,7 @@ const READABLE = ".csv,.tsv,.tab,.txt,.xlsx,.xlsm,.xlsb,.xls,.ods,.json,.jsonl,.
 function createSources({ h, icon, button, link, field, select, call, attempt, tell, trouble, go, app, refresh, chooseFiles, when, amount, number, label, shown, redraw, openQuestion }) {
   const page = selector => document.querySelector(selector);
   const OFTEN = [[0, "Only when I ask"], [15, "Every 15 minutes"], [60, "Every hour"], [1440, "Every day"]];
+  const USUAL = 1e6, MOST = 2e7;  // rows. MAX_ROWS and MOST_ROWS in sources.py
   let work = null;
 
   // ---------------------------------------------------------------- the places
@@ -38,10 +39,10 @@ function createSources({ h, icon, button, link, field, select, call, attempt, te
     },
     sqlserver: {
       group: "database", sign: "database", name: "SQL Server", what: "Also Azure SQL and Fabric", form: databaseForm,
-      help: [["Server", "Its name, such as sql01.company.com, or PC-NAME\\SQLEXPRESS for one on this computer."], ["Sign in", "With your Windows account if the server belongs to your company, or with a user and password of the database."], ["Only reading", "PandexAI never changes anything there. Ask for a user who can only read, then nobody has to rely on that."]],
+      help: [["Server", "Its name, such as sql01.company.com, or PC-NAME\\SQLEXPRESS for one on this computer."], ["Sign in", "With your Windows account if the server belongs to your company, or with a user and password of the database."], ["Only reading", "PandexAI only reads there, and writes nothing unless you put a table there yourself. For reading, a user who can only read is the safest."]],
     },
-    postgresql: { group: "database", sign: "database", name: "PostgreSQL", what: "Also Supabase, Neon and Amazon RDS", form: databaseForm, help: [["Server", "Its name or address, such as db.company.com."], ["Database and user", "Whoever runs the database can tell you both."], ["Only reading", "PandexAI never changes anything there. Ask for a user who can only read, then nobody has to rely on that."]] },
-    mysql: { group: "database", sign: "database", name: "MySQL or MariaDB", what: "Also the database of most online shops", form: databaseForm, help: [["Server", "Its name or address, such as db.company.com. An online shop often allows it only after you turn on remote access."], ["Database and user", "They are in the settings of your web host."], ["Only reading", "PandexAI never changes anything there. Ask for a user who can only read, then nobody has to rely on that."]] },
+    postgresql: { group: "database", sign: "database", name: "PostgreSQL", what: "Also Supabase, Neon and Amazon RDS", form: databaseForm, help: [["Server", "Its name or address, such as db.company.com."], ["Database and user", "Whoever runs the database can tell you both."], ["Only reading", "PandexAI only reads there, and writes nothing unless you put a table there yourself. For reading, a user who can only read is the safest."]] },
+    mysql: { group: "database", sign: "database", name: "MySQL or MariaDB", what: "Also the database of most online shops", form: databaseForm, help: [["Server", "Its name or address, such as db.company.com. An online shop often allows it only after you turn on remote access."], ["Database and user", "They are in the settings of your web host."], ["Only reading", "PandexAI only reads there, and writes nothing unless you put a table there yourself. For reading, a user who can only read is the safest."]] },
     odbc: {
       group: "database", sign: "database", name: "Another database", what: "Oracle, BigQuery, Access and others, through ODBC", form: databaseForm,
       help: [["Driver", "The ODBC driver of the database has to be on this computer. The maker of the database offers it, often for free."], ["Connection string", "For a source that is set up in Windows: DSN=Name. Otherwise as the maker describes it, such as Driver={Microsoft Access Driver (*.mdb, *.accdb)};DBQ=C:\\data\\shop.accdb"]],
@@ -221,11 +222,12 @@ function createSources({ h, icon, button, link, field, select, call, attempt, te
     const found = await during("Looking at the tables", run => call("/api/source/look", { source: { kind: "database", connection: work.connection.id }, run }));
     if (found) { took(found.tables); drawParts(); }
   }
-  const sourceOf = table => ({ kind: "database", connection: work.connection.id, schema: table.schema, table: table.name });
+  const sourceOf = table => ({ kind: "database", connection: work.connection.id, schema: table.schema, table: table.name, ...(work.take === "sums" ? { sums: work.sums } : work.take === "many" ? { limit: MOST } : {}) });
+  const about = n => n >= 1e9 ? `${(n / 1e9).toLocaleString(undefined, { maximumFractionDigits: 1 })} billion` : n >= 1e6 ? `${(n / 1e6).toLocaleString(undefined, { maximumFractionDigits: 1 })} million` : number(n >= 1e4 ? Math.round(n / 1e3) * 1e3 : n);
 
   async function pickTable(index) {
     const mine = work, table = work.found.tables[index];
-    Object.assign(work, { table: index, name: table.name, trouble: null });
+    Object.assign(work, { table: index, name: table.name, isNamed: false, trouble: null, take: null, sums: null });
     drawParts();
     if (table.columns) return;
     try {
@@ -238,9 +240,41 @@ function createSources({ h, icon, button, link, field, select, call, attempt, te
   function tableList() {
     const { tables } = work.found, wanted = work.search.toLowerCase(), hits = tables.map((t, i) => [t, i]).filter(([t]) => `${t.schema}.${t.name}`.toLowerCase().includes(wanted)), most = 200;
     const several = new Set(tables.map(t => t.schema)).size > 1;
-    const list = h("div", { class: "found", role: "group", "aria-label": "Tables" }, hits.slice(0, most).map(([t, i]) => h("button", { type: "button", "aria-pressed": String(i === work.table), onclick: () => pickTable(i) }, h("b", {}, t.name), h("small", {}, [several ? t.schema : null, t.is_view ? "view" : null].filter(Boolean).join(", ")))),
+    const list = h("div", { class: "found", role: "group", "aria-label": "Tables" }, hits.slice(0, most).map(([t, i]) => h("button", { type: "button", "aria-pressed": String(i === work.table), onclick: () => pickTable(i) }, h("b", {}, t.name), h("small", {}, [several ? t.schema : null, t.is_view ? "view" : null, t.size ? `${about(t.size)} rows` : null].filter(Boolean).join(", ")))),
       hits.length > most ? h("p", { class: "hint" }, `${number(hits.length - most)} more. Type part of the name to find them.`) : null, hits.length ? null : h("p", { class: "hint" }, tables.length ? "No table has this in its name." : "This user can't see any table there."));
     return h("div", { class: "finder" }, tables.length > 8 ? h("input", { type: "text", spellcheck: "false", "aria-label": "Find a table", placeholder: `Find one of ${amount(tables.length, "table")}`, value: work.search, oninput: event => { work.search = event.target.value; const box = page(".finder"); box.replaceWith(tableList()); page(".finder input").focus(); } }) : null, list);
+  }
+
+  // A table that is too big to fetch is added up where it is, and only the sums come here. The first rows
+  // of it alone would give wrong totals.
+  function howMuch(table) {
+    if (!table?.columns) return null;
+    const { engine } = work.connection, isBig = table.size > USUAL, canAdd = engine !== "odbc";
+    work.sums ??= firstSums(table);
+    work.take ??= isBig && canAdd && (work.sums.date || work.sums.groups.length) ? "sums" : "all";
+    if (!work.isNamed) work.name = work.take === "sums" && work.sums.date ? `${table.name} per ${work.sums.unit}` : table.name;
+    const s = work.sums, dates = table.columns.filter((_c, i) => table.kinds[i] === "date"), numbers = table.columns.filter((_c, i) => table.kinds[i] === "number");
+    const picks = (key, title, names) => h("fieldset", {}, h("legend", {}, title), h("div", { class: "fits" }, names.map(name => h("label", { class: "pick" }, h("input", { type: "checkbox", checked: s[key].includes(name), onchange: event => { s[key] = event.target.checked ? [...s[key], name] : s[key].filter(n => n !== name); change({}); } }), h("span", {}, name)))));
+    const units = [["day", "Each day"], ["week", "Each week"], ["month", "Each month"]];
+    return [
+      field("How much of it", select("", [["all", isBig ? "Only the first million rows" : "All its rows"], canAdd ? ["sums", "Only sums, added up in the database"] : null, isBig || !table.size ? ["many", "Up to 20 million rows"] : null].filter(Boolean), work.take, take => change({ take })),
+        work.take === "all" && isBig ? "Totals of these rows alone would be wrong. The sums are better for a dashboard." : work.take === "many" ? "It becomes a Parquet file, which is small and quick to read. It can take some minutes, and this computer needs enough memory." : null),
+      work.take !== "sums" ? null : [
+        dates.length ? h("div", { class: "field" }, h("span", {}, "One row for"), h("div", { class: "pair two-up" }, select("How often", [...units, ["", "All of the time"]], s.date ? s.unit : "", unit => { if (unit) s.unit = unit; s.date = unit ? s.date ?? dates[0] : null; change({}); }), s.date ? select("Which date", dates.map(d => [d, d]), s.date, date => { s.date = date; change({}); }) : null)) : null,
+        picks("groups", dates.length && s.date ? "And for each" : "One row for each", table.columns.filter((c, i) => c !== s.date && !(table.kinds[i] === "number" && s.amounts.includes(c)))),
+        numbers.length ? picks("amounts", "Add up", numbers.filter(c => !s.groups.includes(c))) : null,
+        h("p", { class: "hint" }, "Totals stay exact, because the database adds up all its rows. The column “rows” says how many there were."),
+      ]];
+  }
+
+  // What is usually wanted: the first date, a column or two whose values come again and again, and the amounts.
+  function firstSums({ columns, kinds, rows }) {
+    const isCode = name => /(^|[_ ])(id|no|nr|number|code|key|zip|plz|year|month)$|Id$/i.test(name), different = i => new Set(rows.map(r => r[i])).size;
+    return {
+      date: columns.find((_c, i) => kinds[i] === "date") ?? null, unit: "day",
+      groups: columns.filter((c, i) => kinds[i] === "text" && !isCode(c) && different(i) > 1 && different(i) <= Math.max(3, rows.length / 2)).slice(0, 2),
+      amounts: columns.filter((c, i) => kinds[i] === "number" && !isCode(c)).slice(0, 4),
+    };
   }
 
   // ---------------------------------------------------------------- taking what was found
@@ -248,15 +282,16 @@ function createSources({ h, icon, button, link, field, select, call, attempt, te
   function foundForm() {
     const { found, isDatabase, kind } = work, count = found.tables.length, table = found.tables[work.table ?? 0];
     const title = isDatabase ? "Choose a table" : kind === "paste" ? "This is what was read" : found.files ? amount(found.files.length, "file") : count > 1 ? `${count} tables found` : "Found it";
-    const another = () => change({ found: null, table: null, trouble: null });
+    const another = () => change({ found: null, table: null, trouble: null }), more = isDatabase && work.table !== null ? howMuch(table) : null;
     return {
-      title, ready: Boolean(table && work.name.trim()) && (!isDatabase || work.table !== null), button: kind === "folder" && found.files.length > 1 ? `Add ${amount(found.files.length, "file")} as one table` : "Add this table",
+      title, ready: Boolean(table && work.name.trim()) && (!isDatabase || work.table !== null) && !(work.take === "sums" && !work.sums.date && !work.sums.groups.length), button: kind === "folder" && found.files.length > 1 ? `Add ${amount(found.files.length, "file")} as one table` : "Add this table",
       fields: [
         isDatabase ? tableList() : h("p", { class: "chosen" }, h("span", {}, kind === "paste" ? "From the clipboard" : work.source.address ?? work.source.path), link("Change", another)),
         kind === "paste" ? h("label", { class: "pick" }, h("input", { type: "checkbox", checked: work.form.header !== false, onchange: event => understand(work.form.text, work.form.html, event.target.checked) }), h("span", {}, "The first row holds the names of the columns")) : null,
         found.files?.length > 1 ? h("p", { class: "hint" }, "A new column “source_file” says which file each row is from.") : null,
-        field("Name", h("input", { type: "text", maxlength: 80, value: work.name, oninput: event => { work.name = event.target.value; page(".panel .main").disabled = !work.name.trim() || isDatabase && work.table === null; } })),
-        kind === "paste" ? null : field("Fetch it again", select("", OFTEN, work.every, value => { work.every = Number(value); }), "While PandexAI is open. Dashboards that use it follow by themselves."),
+        more,
+        field("Name", h("input", { type: "text", maxlength: 80, value: work.name, oninput: event => { work.name = event.target.value; work.isNamed = true; page(".panel .main").disabled = !work.name.trim() || isDatabase && work.table === null; } })),
+        kind === "paste" ? null : field("Fetch it again", select("", OFTEN, work.every, value => { work.every = Number(value); }), "While PandexAI is running. Dashboards that use it follow by themselves."),
       ],
       act: add,
     };
@@ -306,9 +341,27 @@ function createSources({ h, icon, button, link, field, select, call, attempt, te
     return h("div", { class: `origin${source.problem ? " late" : ""}` }, icon(source.problem ? "warn" : place),
       h("p", { title: source.address ?? null }, "From ", h("b", {}, source.from), `, fetched ${when(source.fetched)}.`, source.limited_to ? ` Only the first ${number(source.limited_to)} rows.` : "", source.problem ? h("span", {}, ` The last try didn't work. ${source.problem}`) : null),
       h("div", {}, run ? [h("span", { class: "track", role: "status", "aria-label": "Fetching the newest numbers" }), link("Stop", attempt(() => call("/api/stop", { run })))] : [
-        select("Fetch it again", OFTEN, source.every, attempt(async value => { app.sources = await call("/api/source/every", { file: id, every: Number(value) }); tell(Number(value) ? "It is fetched by itself while PandexAI is open." : "It is only fetched when you ask for it."); })),
+        select("Fetch it again", OFTEN, source.every, attempt(async value => { app.sources = await call("/api/source/every", { file: id, every: Number(value) }); tell(Number(value) ? "It is fetched by itself while PandexAI is running." : "It is only fetched when you ask for it."); })),
         button("Fetch now", again, "", "refresh")]));
   }
 
-  return { draw, origin, signOf: id => ({ web: "web", folder: "folder", database: "database", sql: "sql" })[app.sources[id]?.kind] };
+  // Where else the table is kept.
+  function stored(id) {
+    return Object.entries(app.stored).filter(([key]) => key.split("::")[0] === id).map(([file, s]) => {
+      const run = fetching.get(`stored|${file}`), sheet = file.split("::")[1];
+      const send = (message, done) => attempt(async () => {
+        const mine = crypto.randomUUID();
+        if (!message.do) { fetching.set(`stored|${file}`, mine); redraw(); }
+        try { app.stored = (await call("/api/store/change", { file, run: mine, ...message })).stored; tell(done); } catch (e) { if (e.message !== "Stopped.") throw e; } finally { fetching.delete(`stored|${file}`); await refresh(); redraw(); }
+      })();
+      return h("div", { class: `origin${s.problem ? " late" : ""}` }, icon(s.problem ? "warn" : "database"),
+        h("p", {}, sheet ? `${sheet} is also in ` : "Also in ", h("b", {}, s.in), ` as ${s.table}, written ${when(s.when)}, ${amount(s.rows, "row")}.`, s.problem ? h("span", {}, ` The last try didn't work. ${s.problem}`) : s.rights_are_lost ? " Its columns are different now, so whoever may read it has to be allowed there again." : null),
+        h("div", {}, run ? [h("span", { class: "track", role: "status", "aria-label": "Writing the table" }), link("Stop", attempt(() => call("/api/stop", { run })))] : [
+          select("Write it again", [["", "Only when I ask"], ["1", "When this file changes"]], s.follow ? "1" : "", value => send({ do: "follow", on: Boolean(value) }, value ? "The table there follows this file from now on." : "It is only written when you ask for it.")),
+          button("Write now", () => send({}, `${s.table} has the newest rows.`), "", "refresh"),
+          h("button", { type: "button", class: "iconly", title: "Forget it here. The table there stays.", "aria-label": `Forget ${s.table}`, onclick: () => send({ do: "forget" }, `It is forgotten here. ${s.table} stays where it is.`) }, icon("close"))]));
+    });
+  }
+
+  return { draw, origin, stored, signOf: id => ({ web: "web", folder: "folder", database: "database", sql: "sql" })[app.sources[id]?.kind] };
 }

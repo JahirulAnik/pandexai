@@ -90,6 +90,10 @@ def _time_condition(text, table, dates):
     return (column, match[1].lower(), match[2]) if match else None
 
 
+class UnknownColumn(ValueError):
+    """A condition is about a column that the table doesn't have."""
+
+
 class UnknownValue(ValueError):
     """A condition asks for a value that the column doesn't have."""
 
@@ -121,7 +125,7 @@ def find_rows(text, table, dates):
     found = take_column(text, table.columns)
     if found is None:
         names = ", ".join(map(str, table.columns))
-        raise ValueError(f"The condition '{text}' doesn't start with a column. The columns are: {names}. {CONDITION_HELP}")
+        raise UnknownColumn(f"The condition '{text}' doesn't start with a column. The columns are: {names}. {CONDITION_HELP}")
     column, rest = found
     values = table[column]
     if BLANK_TEST.fullmatch(rest):

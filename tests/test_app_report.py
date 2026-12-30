@@ -82,7 +82,7 @@ def test_every_command_can_be_explained():
     assert set(re.findall(r"(\w+):", listed)) == set(COMMANDS)
     page = (SCRIPTS_DIR / "web" / "app.js").read_text(encoding="utf-8")
     tools = re.search(r"const TOOLS = \{(.+?)\n  \};", page, re.DOTALL)[1]
-    assert set(re.findall(r"^    (\w+): \{", tools, re.MULTILINE)) == {*COMMANDS, "dashboard", "prepare"}
+    assert set(re.findall(r"^    (\w+): \{", tools, re.MULTILINE)) == {*COMMANDS, "dashboard", "prepare", "store"}
 
 
 def test_the_numbers_are_the_ones_from_the_report(tmp_path):

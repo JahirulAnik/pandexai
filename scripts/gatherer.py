@@ -619,11 +619,10 @@ def _repeated_values(keys):
 def _gather_on_shared_columns(dataframes, filenames, labels, columns, report):
     keys_per_file = [combined_key(df, names) for df, names in zip(dataframes, columns)]
     row_count = _joined_row_count(keys_per_file)
-    if row_count > MAX_EXCEL_ROWS:
+    if row_count > max(MAX_EXCEL_ROWS, 2 * max(map(len, dataframes))):
         raise ValueError(
             f"Joining on '{_joined_names(columns[0])}' would give {row_count:,} rows, because its values repeat in "
-            "more than one file. That is more than Excel can hold. Pick a column whose values are unique in at "
-            "least one file."
+            "more than one file. Pick a column whose values are unique in at least one file."
         )
     result, key_names = _join_all(dataframes, labels, columns)
     shares = overlap_shares([set(keys.dropna()) for keys in keys_per_file])

@@ -1,0 +1,63 @@
+/* Alerts: what is watched, how somebody is told, and the past of one number. */
+.watched { display: grid; gap: 10px; }
+.watched li { display: grid; grid-template-columns: 22px minmax(0, 1fr) 150px auto; align-items: center; gap: 6px 18px; padding: 16px 14px 16px 20px; border-radius: 14px; background: var(--paper); box-shadow: var(--lift); }
+.watched .icon { color: var(--ink-3); }
+.watched li > .icon { align-self: start; margin-top: 2px; }
+.watched h2 { font-size: 16px; overflow-wrap: anywhere; }
+.watched p { margin-top: 1px; }
+.watched small { display: block; margin-top: 3px; color: var(--ink-3); font-size: 13px; overflow-wrap: anywhere; }
+.watched .doing { display: flex; gap: 2px; }
+.watched .rings { background: var(--accent-soft); }
+.watched .rings > .icon { color: var(--accent-ink); }
+.watched .rings p { font-weight: 600; }
+.watched .rings small { color: var(--ink-2); }
+.watched .lost { background: var(--warn-soft); }
+.watched .lost > .icon { color: var(--warn); }
+.spark { width: 150px; height: 44px; }
+.spark .past { fill: none; stroke: var(--ink-3); stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }
+.spark circle { fill: var(--ink-2); }
+.rings .spark circle { fill: var(--accent); }
+.spark .limit, .past-chart .limit { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.unread b::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
+.watch { min-width: 0; }
+
+.ways ul { display: grid; }
+.ways li:not(.wide) { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: start; gap: 12px; padding: 12px 0; }
+.ways li:not(.wide) + li:not(.wide), .ways .wide + li { border-top: 1px solid var(--line); }
+.ways .wide { padding: 0 0 16px 32px; }
+.ways li > .icon { margin-top: 1px; color: var(--ink-2); }
+.ways b { font-weight: 600; }
+.ways li p { color: var(--ink-2); font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.ways li p.bad { margin-top: 4px; color: var(--bad); }
+.ways .switch { padding: 0; }
+.ways > .hint { margin-top: 10px; padding-inline: 12px; }
+.small-form { display: grid; gap: 14px; margin-left: -32px; padding-top: 4px; }
+.ends { display: flex; flex-wrap: wrap; gap: 8px; }
+.panel .ends .button.main { width: auto; min-height: 38px; }
+.meta.count { min-width: 20px; padding: 1px 6px; border-radius: 10px; background: var(--accent); color: var(--on-accent) !important; font-weight: 600; text-align: center; }
+
+.course { transition: opacity 160ms; }
+.course.later { opacity: 0.55; }
+.course-in { padding: 26px 30px 30px; }
+.figure { font: 600 40px/1.15 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.course .detail { margin-top: 4px; color: var(--ink-2); }
+.past-chart { display: block; width: 100%; height: auto; margin-top: 18px; }
+.past-chart text { fill: var(--ink-3); font-size: 13px; }
+.past-chart .limit { stroke-width: 2; }
+.past-chart .limit-text { fill: var(--accent-ink); font-weight: 600; }
+.past-chart .ground { stroke: var(--control); }
+.bar-of { fill: color-mix(in oklch, var(--ink-3) 55%, var(--paper)); }
+.bar-of.rung { fill: var(--accent); }
+.bar-of.running { opacity: 0.45; }
+.verdict { margin-top: 14px; font-weight: 600; }
+.pair.two-up { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.pair.two-up > :only-child { grid-column: 1 / -1; }
+.limit-line { display: grid; grid-template-columns: minmax(0, 1fr) 84px; align-items: center; gap: 8px; }
+.adding { display: grid; gap: 8px; padding: 10px; border-radius: 10px; background: var(--band); }
+.tools .chosen .iconly { flex: none; margin: -4px -6px -4px 0; }
+@container page (max-width: 760px) {
+  .watched li { grid-template-columns: 22px minmax(0, 1fr) auto; }
+  .watched .spark { grid-column: 2; grid-row: 2; }
+  .course-in { padding: 20px 14px 22px; }
+}
+@container page (max-width: 908px) { .course + .tools { order: 1 !important; } }

@@ -4,7 +4,7 @@ import secrets
 import time
 
 from app_sources import _file_name as file_name
-from app_workspace import Problem, one_line
+from app_workspace import USUAL_COLOR, Problem, one_line
 from storage import read_json, write_json
 
 # The worksheets for SQL. A question goes to the files in the folder or to a connected database. The
@@ -20,6 +20,7 @@ CREATE = re.compile(r"\s*create\s+(?:or\s+replace\s+)?(?:temp(?:orary)?\s+|trans
 class Worksheets:
     def __init__(self, workspace, sources):
         self.workspace, self.sources = workspace, sources
+        self.charts = {}
         self.file, self.past = (os.path.join(workspace.store, name) for name in ("worksheets.json", "queries.json"))
 
     # ---------------------------------------------------------------- the sheets themselves
@@ -106,6 +107,36 @@ class Worksheets:
 
     def column(self, message):
         return self._ask("column", message.get("on"), sheet=message.get("sheet"), column=message["column"])
+
+    # ---------------------------------------------------------------- the answer as a chart
+
+    def chart(self, message):
+        """Draws the last answer of a worksheet. The page is fetched by its id, because it has rules of its own."""
+        color = self.workspace.settings()["color"] or USUAL_COLOR
+        made = self._ask("chart", message.get("on"), sheet=message.get("sheet"), chart=one_line(message.get("chart") or "", 500) or None, color=color)
+        chart_id = secrets.token_hex(8)
+        self.charts[chart_id] = made["page"].encode("utf-8")
+        while len(self.charts) > 12:
+            self.charts.pop(next(iter(self.charts)))
+        return {"id": chart_id, "chart": made["chart"]}
+
+    def chart_page(self, chart_id):
+        if chart_id not in self.charts:
+            raise Problem("This chart isn't here any more. Draw it again.")
+        return self.charts[chart_id]
+
+    def put_on_dashboard(self, message):
+        """Saves the answer as a file, and adds its chart to a dashboard, or begins a new one with it."""
+        chart, wanted = one_line(message["chart"], 500), message.get("dashboard")
+        saved = self.save({**message, "replace": message.get("replace")})
+        if saved.get("exists"):
+            return saved
+        if not wanted:
+            return {"dashboard": self.workspace.build_dashboard(saved["id"], message.get("title") or os.path.splitext(saved["id"])[0], charts=[chart])[0]["id"]}
+        name = os.path.splitext(saved["id"].split("/")[-1])[0]
+        line = self._ask("qualified", message.get("on"), sheet=message.get("sheet"), chart=chart, name=name)["line"]
+        self.workspace.add_chart(wanted, saved["id"], line, chart)
+        return {"dashboard": wanted}
 
     # ---------------------------------------------------------------- the answer as a file
 

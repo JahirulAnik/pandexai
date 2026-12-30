@@ -190,6 +190,7 @@ main:has(.board) { overflow: hidden; scrollbar-gutter: auto; }
 .board .head { margin: 0; padding: 16px 32px 14px; align-items: center; }
 .board h1 { font-size: 21px; letter-spacing: -0.006em; }
 .board .head p { font-size: 14px; }
+.board .head > div:first-child { flex: 1 1 320px; }
 .board iframe { flex: 1; width: 100%; border: 0; border-top: 1px solid var(--line); background: var(--desk); }
 .board .note { margin: 0 32px 14px; }
 .switch { display: inline-flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 9px; cursor: pointer; }

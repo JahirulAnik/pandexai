@@ -22,6 +22,8 @@ next to it, named "<name>_cleaned_results", containing:
                         status, etc.) and auto-sized column widths, so the
                         user can filter or sort directly in Excel regardless
                         of the original file's format. (always created)
+                        Only a result with more than 1,048,575 rows, which is
+                        more than Excel can hold, is saved as cleaned.csv.
 - duplicates.xlsx     - only if exact duplicates were found. Has a "reason"
                         column explaining the match.
 - conflicts.xlsx      - only if same-ID rows with differing data were found.
@@ -59,6 +61,8 @@ arguments to clean the combined result.
      this was.
    - output_folder: the results folder that was created
    - cleaned_file: path to the main cleaned .xlsx file
+   - too_long_for_excel: present only if it had to be a .csv file. Say so, and that
+     Excel would only show its beginning. Every command here reads all of it.
    - duplicates_file / conflicts_file / missing_values_file / empty_rows_file:
      present only if that category had data
    - columns_cleaned: per-column details of what was changed. Possible keys:

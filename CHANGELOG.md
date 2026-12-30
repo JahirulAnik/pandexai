@@ -3,6 +3,41 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+- Linked tables. A dashboard can use several files at the same time, such as orders, customers,
+  products and returns. The page "Linked tables" suggests which columns belong together, and
+  `/pandex dashboard orders.csv --with customers.csv` finds the links by itself. Every number is
+  counted in its own table, so nothing counts twice.
+- Two numbers next to each other, also from different tables: `total amount vs total target by month`.
+- Maps: `map of total amount by country`, by state or by city, or by any place with a latitude and a
+  longitude. They are drawn in the page itself and load nothing from the internet.
+- Charts from SQL. An answer can be shown as a chart, and the chart put on a dashboard.
+- Alerts in the app. A number is watched for each day, week or month, or for all rows, and you are
+  told when it is below or above a limit, changes suddenly, or is unlike it usually is: on the
+  computer, by mail, or in Slack, Teams, Discord or Google Chat. Before you save an alert, you see how
+  often it would have rung until now.
+- Private rows. Colleagues can sign in by themselves instead of sharing one password, and you decide
+  which rows each of them sees. Their pages hold no others. `--only "region = North"` does the same for
+  a dashboard that is made with the command.
+- Dashboards outside of the network: as a file that only opens with the password, kept up to date in a
+  shared folder or on a web space, or with an address on the internet through a tunnel of Cloudflare.
+  The address is only shown when it works, because Cloudflare needs some time to make it known.
+- "Keep PandexAI running" in the settings: it goes on fetching data, watching alerts and sharing when no
+  window is open, and starts together with the computer.
+- Big tables. The app shows about how many rows a table of a database has. The database can add it up by
+  day and category, so that only the sums are fetched, or up to 20,000,000 rows are kept as a Parquet file.
+- "Put it in a database" writes a table into Snowflake, SQL Server, PostgreSQL or MySQL, and again when the
+  file changes, if you want that. Nothing there is replaced without asking.
+- The chat knows linked tables and maps, and can set an alert.
+- A button "Open PandexAI" on the page that says that it has no key.
+
+### Changed
+- Results with more rows than Excel can hold are saved as CSV files. Before, they were refused.
+- Combining files is only refused for too many rows if the rows would multiply.
+- The page "Team" is new, and holds all of this.
+
 ## [0.4.0] - 2026-12-28
 
 ### Added

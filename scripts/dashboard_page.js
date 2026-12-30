@@ -48,18 +48,41 @@ function isComplete(start, unit, first, last, usualGap) {
 // ---------------------------------------------------------------- adding up
 
 function lineCount(data) {
-  return data.counts ? data.counts.length : data.rowCount;
+  return data.counts ? data.counts.length : data.tables ? data.tables.reduce((sum, t) => sum + t.lines, 0) : data.rowCount;
 }
+
+// With linked tables the rows of each one follow the other. Every number is counted in the rows of its
+// own table. null as a code means that a table doesn't know this column.
+const OWNERS = new WeakMap();
+function ownerOf(data) {
+  if (!data.tables) return null;
+  if (!OWNERS.has(data)) {
+    const owner = new Uint8Array(lineCount(data));
+    let at = 0;
+    data.tables.forEach((table, i) => { owner.fill(i, at, at + table.lines); at += table.lines; });
+    OWNERS.set(data, owner);
+  }
+  return OWNERS.get(data);
+}
+function tablesOf(measure) {
+  const parts = PARTS_OF[measure.kind];
+  return parts ? [...new Set(parts.flatMap(part => tablesOf(measure[part])))].sort() : measure.table === undefined ? [] : [measure.table];
+}
+const tablesIn = visual => [...new Set([...visual.measures, ...(visual.against ? [visual.against] : [])].flatMap(tablesOf))].sort();
+// The rows that belong to a number, to see how much there is of something.
+const rowsLike = measure => { const [table] = tablesOf(measure); return table === undefined ? { kind: "rows" } : { kind: "rows", table }; };
+const gapOf = (data, measure) => { const [table] = tablesOf(measure); return table === undefined || !data.tables ? data.usualGap : data.tables[table].usualGap; };
 
 // A selection is {range: [first day, last day] or null, picks: Map of dimension -> Set of codes}.
 function matchingLines(data, selection, exceptDim = -1) {
   const tests = [...selection.picks].filter(([dim, codes]) => dim !== exceptDim && codes.size)
     .map(([dim, codes]) => [data.dims[dim].codes, codes]);
-  const days = selection.range && data.dims[data.date].codes;
+  const days = selection.range && data.dims[data.date].codes, owner = ownerOf(data);
   const lines = [];
   for (let i = 0, count = lineCount(data); i < count; i++) {
-    if (days && (days[i] === null || days[i] < selection.range[0] || days[i] > selection.range[1])) continue;
-    if (tests.every(([codes, wanted]) => wanted.has(codes[i]))) lines.push(i);
+    if (days && (days[i] === null ? !owner || data.tables[owner[i]].dated : days[i] < selection.range[0] || days[i] > selection.range[1])) continue;
+    // A table that isn't linked to a filter stays as it is.
+    if (tests.every(([codes, wanted]) => wanted.has(codes[i]) || owner && codes[i] === null)) lines.push(i);
   }
   return lines;
 }
@@ -74,11 +97,11 @@ function emptySum(measure) {
   return { count: 0, total: 0, low: Infinity, high: -Infinity };
 }
 
-function addLine(sum, measure, data, i) {
+function addLine(sum, measure, data, i, owner) {
   const parts = PARTS_OF[measure.kind];
   if (parts) {
-    for (const part of parts) addLine(sum[part], measure[part], data, i);
-  } else if (measure.kind === "number") {
+    for (const part of parts) addLine(sum[part], measure[part], data, i, owner);
+  } else if (measure.kind === "number" || owner && owner[i] !== measure.table) {
     return;
   } else if (measure.kind === "rows") {
     sum.count += data.counts ? data.counts[i] : 1;
@@ -109,20 +132,20 @@ function resultOf(sum, measure) {
     // Where there is nothing to take away, the rest stays as it is.
     return a === null && b === null ? null : measure.kind === "plus" ? (a ?? 0) + (b ?? 0) : (a ?? 0) - (b ?? 0);
   }
-  if (measure.kind === "rows") return sum.count;
-  if (measure.kind === "different") return sum.seen.size;
+  if (measure.kind === "rows") return measure.table === undefined || sum.count ? sum.count : null;
+  if (measure.kind === "different") return measure.table === undefined || sum.seen.size ? sum.seen.size : null;
   if (!sum.count) return null;
   return { total: sum.total, average: sum.total / sum.count, lowest: sum.low, highest: sum.high }[measure.kind];
 }
 
 function addUp(data, lines, measure, keyOf = () => 0) {
-  const sums = new Map();
+  const sums = new Map(), owner = ownerOf(data);
   for (const i of lines) {
     const key = keyOf(i);
     if (key === null || key === undefined) continue;
     let sum = sums.get(key);
     if (!sum) sums.set(key, sum = emptySum(measure));
-    addLine(sum, measure, data, i);
+    addLine(sum, measure, data, i, owner);
   }
   const results = new Map();
   for (const [key, sum] of sums) {
@@ -148,14 +171,16 @@ const emptyValue = measure => isAdditive(measure) || measure.kind === "different
 
 const NO_FILTER = { range: null, picks: new Map() };
 
-function spanOf(data, dimIndex, selection) {
-  const dim = data.dims[dimIndex];
-  if (!dim.span) {
+// The first and the last day of the tables that a chart is about. The targets may go on until December.
+function spanOf(data, dimIndex, selection, tables = []) {
+  const dim = data.dims[dimIndex], key = data.tables ? tables.join() : "", owner = ownerOf(data);
+  dim.span ??= {};
+  if (!dim.span[key]) {
     let first = Infinity, last = -Infinity;
-    for (const day of dim.codes) if (day !== null) { first = Math.min(first, day); last = Math.max(last, day); }
-    dim.span = [first, last];
+    dim.codes.forEach((day, i) => { if (day !== null && (!owner || !tables.length || tables.includes(owner[i]))) { first = Math.min(first, day); last = Math.max(last, day); } });
+    dim.span[key] = [first, last];
   }
-  let [first, last] = dim.span;
+  let [first, last] = dim.span[key];
   if (selection.range && dimIndex === data.date) {
     first = Math.max(first, selection.range[0]);
     last = Math.min(last, selection.range[1]);
@@ -191,16 +216,16 @@ function seriesOf(data, dimIndex, selection) {
 function timeView(data, visual, selection) {
   const measure = visual.measures[0], [time, split] = visual.by, dim = data.dims[time.dim];
   const lines = matchingLines(data, selection);
-  const [first, last] = spanOf(data, time.dim, selection);
+  const [first, last] = spanOf(data, time.dim, selection, tablesIn(visual)), own = spanOf(data, time.dim, selection, tablesOf(measure));
   if (!(first <= last)) return { kind: "time", unit: time.unit, periods: [], series: [] };
 
   const unit = fittingUnit(data, time.unit, first, last);
   const starts = periodsBetween(first, last, unit), position = new Map(starts.map((start, i) => [start, i]));
   const place = i => dim.codes[i] === null ? undefined : position.get(periodStart(dim.codes[i], unit));
-  const empty = emptyValue(measure);
-  const valuesFor = some => {
-    const found = addUp(data, some, measure, place);
-    return starts.map((_start, i) => found.has(i) ? found.get(i) : empty);
+  // Where a table has no rows any more, or not yet, there is nothing instead of 0.
+  const valuesFor = (some, what = measure, [from, to] = own) => {
+    const found = addUp(data, some, what, place), empty = emptyValue(what);
+    return starts.map((start, i) => found.has(i) ? found.get(i) : start >= periodStart(from, unit) && start <= to ? empty : null);
   };
 
   let series;
@@ -208,13 +233,14 @@ function timeView(data, visual, selection) {
     series = [{ code: null, name: null, slot: 0, values: valuesFor(lines) }];
   } else {
     const codes = data.dims[split.dim].codes, listed = seriesOf(data, split.dim, selection);
-    const own = new Set(listed.map(s => s.code));
-    series = listed.map(s => ({ ...s, values: valuesFor(lines.filter(i => s.code === null ? !own.has(codes[i]) : codes[i] === s.code)) }));
+    const named = new Set(listed.map(s => s.code));
+    series = listed.map(s => ({ ...s, values: valuesFor(lines.filter(i => s.code === null ? !named.has(codes[i]) : codes[i] === s.code)) }));
     series = series.filter(s => s.values.some(v => v));
   }
-  const gap = dim === data.dims[data.date] ? data.usualGap : 0;
-  const periods = starts.map(start => ({ start, complete: isComplete(start, unit, first, last, gap) }));
+  const gap = dim === data.dims[data.date] ? gapOf(data, measure) : 0;
+  const periods = starts.map(start => ({ start, complete: isComplete(start, unit, ...own, gap) }));
   const view = { kind: "time", unit, last, periods, series, canZoom: time.dim === data.date && UNITS.indexOf(unit) > UNITS.indexOf(data.step) };
+  if (visual.against) view.before = valuesFor(lines, visual.against, spanOf(data, time.dim, selection, tablesOf(visual.against)));
   if (!split && (visual.versus || visual.run || visual.change || visual.smooth)) compareOverTime(data, visual, selection, view, gap);
   return view;
 }
@@ -223,13 +249,13 @@ function timeView(data, visual, selection) {
 // range is needed for that too, so it is added up here for the whole file.
 function compareOverTime(data, visual, selection, view, gap) {
   const measure = visual.measures[0], { unit, periods } = view, dim = data.dims[visual.by[0].dim], empty = emptyValue(measure);
-  const everything = { ...selection, range: null }, [first, last] = spanOf(data, visual.by[0].dim, everything);
-  const found = addUp(data, matchingLines(data, everything), measure, i => dim.codes[i] === null ? null : periodStart(dim.codes[i], unit));
+  const everything = { ...selection, range: null }, [first, last] = spanOf(data, visual.by[0].dim, everything, tablesOf(measure)), all = matchingLines(data, everything), periodOf = i => dim.codes[i] === null ? null : periodStart(dim.codes[i], unit);
+  const found = addUp(data, all, measure, periodOf);
   const known = new Set(periodsBetween(first, last, unit).filter(start => isComplete(start, unit, first, last, gap)));
   const valueAt = start => start < periodStart(first, unit) || start > last ? null : found.get(start) ?? empty;
-  const sinceNewYear = (start, value) => {
+  const sinceNewYear = (start, value, at = valueAt) => {
     if (value === null) return null;
-    for (let p = periodStart(start - 1, unit), year = periodStart(start, "year"); p >= year; p = periodStart(p - 1, unit)) value += valueAt(p) ?? 0;
+    for (let p = periodStart(start - 1, unit), year = periodStart(start, "year"); p >= year; p = periodStart(p - 1, unit)) value += at(p) ?? 0;
     return value;
   };
   const adding = values => { let sum = 0; return values.map(value => value === null ? null : (sum += value)); };
@@ -238,7 +264,10 @@ function compareOverTime(data, visual, selection, view, gap) {
   const single = view.series[0], starts = periods.map(p => p.start), added = visual.run === "year" ? values => values.map((value, i) => sinceNewYear(starts[i], value)) : visual.run ? adding : values => values;
   const values = smooth(added(single.values));
   let before = null;
-  if (visual.versus) {
+  if (visual.against) {
+    const other = addUp(data, all, visual.against, periodOf);
+    before = smooth(visual.run === "year" ? view.before.map((value, i) => sinceNewYear(starts[i], value, start => other.get(start))) : added(view.before));
+  } else if (visual.versus) {
     const earlier = starts.map(start => yearEarlier(start, unit)), old = earlier.map(start => known.has(start) ? valueAt(start) : null);
     before = smooth(visual.run === "year" ? old.map((value, i) => sinceNewYear(earlier[i], value)) : added(old));
   }
@@ -259,17 +288,25 @@ function comparedRanges(data, selection) {
   return { now, before: now.map(day => yearEarlier(day)) };
 }
 
+// Every place with its number, however many there are.
+function mapView(data, visual, selection) {
+  const view = groupView(data, { ...visual, top: 5000, versus: null, against: null }, selection), drawing = data.maps?.[view.dim];
+  if (!drawing) return { ...view, kind: "map", groups: [], lost: [] };
+  const lost = view.groups.filter(g => !drawing.places[g.code]);
+  return { ...view, kind: "map", groups: view.groups.filter(g => drawing.places[g.code]), lost: lost.map(g => g.name) };
+}
+
 function rank(entries, dim) {
   return entries.sort((a, b) => dim.ordered ? a.code - b.code : b.value - a.value || a.code - b.code);
 }
 
 function groupView(data, visual, selection) {
   const measure = visual.measures[0], dimIndex = visual.by[0].dim, dim = data.dims[dimIndex];
-  const picked = selection.picks.get(dimIndex) || new Set(), ranges = visual.versus && data.date !== null ? comparedRanges(data, selection) : null;
+  const picked = selection.picks.get(dimIndex) || new Set(), ranges = visual.versus === "year" && data.date !== null ? comparedRanges(data, selection) : null;
   // A bar chart keeps showing the bars that weren't picked, only fainter.
   const lines = matchingLines(data, ranges ? { ...selection, range: ranges.now } : selection, dimIndex);
   const values = addUp(data, lines, measure, i => dim.codes[i]);
-  const earlier = ranges ? addUp(data, matchingLines(data, { ...selection, range: ranges.before }, dimIndex), measure, i => dim.codes[i]) : null;
+  const earlier = ranges ? addUp(data, matchingLines(data, { ...selection, range: ranges.before }, dimIndex), measure, i => dim.codes[i]) : visual.against ? addUp(data, lines, visual.against, i => dim.codes[i]) : null;
   // Whoever bought something last year and nothing this year should be seen too.
   if (earlier && emptyValue(measure) === 0) for (const code of earlier.keys()) if (!values.has(code)) values.set(code, 0);
   const all = rank([...values].map(([code, value]) => ({ code, value, name: dim.values[code], ...(earlier ? { before: earlier.get(code) ?? null } : {}) })), dim);
@@ -307,7 +344,7 @@ function heatView(data, visual, selection) {
   const lines = matchingLines(data, selection), limit = 12;
   const pick = dim => {
     const values = addUp(data, lines, measure, i => dim.codes[i]);
-    const size = addUp(data, lines, { kind: "rows" }, i => dim.codes[i]);
+    const size = addUp(data, lines, rowsLike(measure), i => dim.codes[i]);
     const codes = [...values.keys()].sort((a, b) => size.get(b) - size.get(a) || a - b).slice(0, limit);
     return { codes: codes.sort((a, b) => a - b), hidden: values.size - codes.length };
   };
@@ -326,11 +363,11 @@ function matrixView(data, visual, selection) {
   const measure = visual.measures[0], [down, across] = visual.by, rowDim = data.dims[down.dim], columnDim = data.dims[across.dim], lines = matchingLines(data, selection);
   let rows, keyOf = i => rowDim.codes[i], unit = null, hiddenRows = 0;
   if (rowDim.type === "date") {
-    const [first, last] = spanOf(data, down.dim, selection);
+    const [first, last] = spanOf(data, down.dim, selection, tablesOf(measure));
     unit = first <= last ? fittingUnit(data, down.unit, first, last) : down.unit;
     keyOf = i => rowDim.codes[i] === null ? null : periodStart(rowDim.codes[i], unit);
   }
-  const rowTotals = addUp(data, lines, measure, keyOf), sizes = addUp(data, lines, { kind: "rows" }, i => columnDim.codes[i]);
+  const rowTotals = addUp(data, lines, measure, keyOf), sizes = addUp(data, lines, rowsLike(measure), i => columnDim.codes[i]);
   rows = [...rowTotals].map(([code, total]) => ({ code, total, value: total, name: unit ? null : rowDim.values[code] }));
   rank(rows, { ordered: Boolean(unit) || rowDim.ordered });
   const most = visual.top || 60;
@@ -384,7 +421,7 @@ function listView(data, visual, selection) {
   const lines = matchingLines(data, selection, isTime ? -1 : first.dim);
   let unit = null, keyOf = i => dim.codes[i];
   if (isTime) {
-    const [from, to] = spanOf(data, first.dim, selection);
+    const [from, to] = spanOf(data, first.dim, selection, tablesIn(visual));
     unit = from <= to ? fittingUnit(data, first.unit, from, to) : first.unit;
     keyOf = i => dim.codes[i] === null ? null : periodStart(dim.codes[i], unit);
   }
@@ -424,6 +461,10 @@ function comparedList(data, visual, selection, isTime) {
 }
 
 function cardView(data, visual, selection) {
+  if (visual.against) {
+    const lines = matchingLines(data, selection), [value, old] = [visual.measures[0], visual.against].map(measure => addUp(data, lines, measure).get(0) ?? null);
+    return { ...cardView(data, { ...visual, versus: null, against: null }, selection), value, change: old === null || value === null ? null : { value, valueBefore: old, percent: old ? (value - old) / Math.abs(old) * 100 : null } };
+  }
   if (visual.versus && data.date !== null) {
     const { now, before } = comparedRanges(data, selection), [value, old] = [now, before].map(range => addUp(data, matchingLines(data, { ...selection, range }), visual.measures[0]).get(0) ?? null);
     const usual = cardView(data, { ...visual, versus: null }, selection);
@@ -449,7 +490,7 @@ function cardView(data, visual, selection) {
 
 const VIEWS = {
   card: cardView, line: timeView, area: timeView, bars: groupView, stacked: groupView, treemap: groupView, funnel: groupView, donut: shareView, waterfall: waterfallView,
-  heatmap: heatView, matrix: matrixView, scatter: scatterView, spread: spreadView, table: listView, text: textView,
+  map: mapView, heatmap: heatView, matrix: matrixView, scatter: scatterView, spread: spreadView, table: listView, text: textView,
 };
 
 function viewOf(data, visual, selection = NO_FILTER) {
@@ -480,7 +521,7 @@ function combined(measure, write) {
 }
 
 function measureLabel(data, measure) {
-  if (measure.kind === "rows") return "Number of rows";
+  if (measure.kind === "rows") return measure.table ? `Number of ${plural(inSentence(data.tables[measure.table].label))}` : "Number of rows";
   if (measure.kind === "number") return String(measure.value);
   if (PARTS_OF[measure.kind]) {
     const text = combined(measure, m => inSentence(measureLabel(data, m))).replace(" - ", " \u2212 ").replace(" * ", " \u00d7 ");
@@ -496,9 +537,9 @@ function titleOf(data, visual, unit) {
   if (visual.type === "spread") return `Spread of ${inSentence(data.amounts[visual.measures[0].amount].label)}`;
   const names = visual.measures.map(m => measureLabel(data, m)), what = visual.type === "scatter" ? `${names[0]} and ${inSentence(names[1])}` : names.length > 1 ? "Overview" : names[0];
   const by = visual.by.map(d => d.unit ? unit || d.unit : inSentence(data.dims[d.dim].label)), text = by.length ? `${what} by ${by.join(" and ")}` : what;
-  const more = [visual.run === "year" ? "added up within the year" : visual.run ? "added up" : null, visual.smooth ? `average of ${visual.smooth} ${plural(unit || visual.by[0]?.unit || "period")}` : null, visual.versus && !visual.change ? "compared with last year" : null, visual.type === "share" && by.length === 2 ? "in shares" : null].filter(Boolean);
+  const more = [visual.run === "year" ? "added up within the year" : visual.run ? "added up" : null, visual.smooth ? `average of ${visual.smooth} ${plural(unit || visual.by[0]?.unit || "period")}` : null, visual.against ? `compared with ${inSentence(measureLabel(data, visual.against))}` : visual.versus && !visual.change ? "compared with last year" : null, visual.type === "share" && by.length === 2 ? "in shares" : null].filter(Boolean);
   const full = [text, ...more].join(", ");
-  return visual.change ? `Growth of ${inSentence(full)}${visual.versus ? ", compared with last year" : ""}` : full;
+  return !visual.change ? full : visual.against ? `How far ${inSentence(text)} is from ${inSentence(measureLabel(data, visual.against))}` : `Growth of ${inSentence(full)}${visual.versus ? ", compared with last year" : ""}`;
 }
 
 // The same rules as _pick_type in visuals.py. The first one is the usual choice.
@@ -506,7 +547,7 @@ function possibleTypes(data, measures, by) {
   const whole = measures.every(isAdditive) ? (...types) => types : () => [];
   if (!by.length) return ["card"];
   if (data.dims[by[0].dim].type === "date") return by.length === 1 ? ["line", "columns", ...whole("waterfall"), "table"] : ["line", ...whole("columns", "area", "share"), "matrix"];
-  if (by.length === 1) return ["bars", "columns", ...whole("share", "donut", "treemap", "funnel", "waterfall"), "table"];
+  if (by.length === 1) return ["bars", "columns", ...whole("share", "donut", "treemap", "funnel", "waterfall"), ...(data.maps?.[by[0].dim] ? ["map"] : []), "table"];
   return [...whole("stacked"), "heatmap", "matrix"];
 }
 
@@ -517,7 +558,7 @@ function quoted(name) {
 }
 
 function measureText(data, measure) {
-  if (measure.kind === "rows") return "number of rows";
+  if (measure.kind === "rows") return `number of rows${measure.table ? ` in ${quoted(data.tables[measure.table].name)}` : ""}`;
   if (measure.kind === "number") return String(measure.value);
   if (PARTS_OF[measure.kind]) return combined(measure, m => measureText(data, m));
   if (measure.kind === "different") return `number of different ${quoted(data.dims[measure.dim].name)}`;
@@ -535,7 +576,7 @@ function visualText(data, visual) {
   if (!isListed && visual.type !== "spread" && visual.type !== possibleTypes(data, visual.measures, visual.by)[0]) text += ` as ${visual.type}`;
   if (visual.run) text += visual.run === "year" ? " running within the year" : " running";
   if (visual.smooth) text += ` smoothed over ${visual.smooth}`;
-  if (visual.versus) text += " vs last year";
+  if (visual.versus) text += visual.against ? ` vs ${measureText(data, visual.against)}` : " vs last year";
   if (visual.change) text += " as growth";
   if (visual.goal !== null && visual.goal !== undefined) text += ` goal ${visual.goal}`;
   if (visual.unit) text += ` in ${visual.unit}`;
@@ -551,6 +592,7 @@ function layoutText(data) {
   ];
   if (data.color) lines.push(`color: ${data.color}`);
   if (data.logo) lines.push("# For the logo, put the picture next to this file and remove the # here:", "# logo: logo.png");
+  if (data.with) lines.push(`with: ${data.with.join(", ")}`, ...(data.links ?? []).map(link => `link: ${link}`));
   if (data.filters.length) lines.push(`filter: ${data.filters.map(d => data.dims[d].name).join(", ")}`);
   const pages = data.pages?.length ? data.pages : [null];
   return [...lines, "", ...pages.flatMap((name, page) => [...(name === null ? [] : [`page: ${name}`]), ...data.visuals.filter(v => (v.page ?? 0) === page).map(v => visualText(data, v)), ""])].join("\n");
@@ -608,7 +650,7 @@ if (typeof document !== "undefined") (() => {
   if (framed) {
     addEventListener("message", event => {
       const wish = event.source === window.parent ? event.data?.pandexai : null;
-      if (host?.bar && wish === "edit") { state.editing = true; render(); }
+      if (host?.bar && wish === "edit") { if (data.bare) openEditor(0); else { state.editing = true; render(); } }
       if (host?.bar && wish === "print") print();
       if (host?.bar && wish === "save") window.parent.postMessage({ pandexai: "save", text: layoutText(data), logo: data.logo }, "*");
       if (wish !== "host") return;
@@ -736,6 +778,10 @@ if (typeof document !== "undefined") (() => {
   }
   const isPicked = (dim, code) => Boolean(selection.picks.get(dim)?.has(code));
 
+  // What the grey marks and lines next to a number stand for.
+  const otherName = visual => visual.against ? inSentence(measureLabel(data, visual.against)) : "a year before";
+  const headOf = text => text.charAt(0).toUpperCase() + text.slice(1);
+
   // A bar with rounded corners only at the end that carries the value.
   function barPath(x0, x1, y, thickness) {
     const length = Math.abs(x1 - x0), r = Math.min(4, length, thickness / 2), d = x1 >= x0 ? 1 : -1;
@@ -778,7 +824,7 @@ if (typeof document !== "undefined") (() => {
       const share = view.whole ? percent(row.value / view.whole * 100) : null;
       const readout = () => [
         { value: exact(row.value, visual.unit), name: share && `${share} of all` },
-        ...(row.before === null || row.before === undefined ? [] : [{ value: exact(row.before, visual.unit), name: `a year before${row.before ? `, ${changeText(row.value, row.before, visual.unit)}` : ""}` }]),
+        ...(row.before === null || row.before === undefined ? [] : [{ value: exact(row.before, visual.unit), name: `${otherName(visual)}${row.before ? `, ${changeText(row.value, row.before, visual.unit)}` : ""}` }]),
         ...(row.parts || []).map((part, k) => ({ color: color(view.series[k].slot), value: exact(part, visual.unit), name: view.series[k].name })).filter((_p, k) => row.parts[k]),
       ];
       let marks;
@@ -884,7 +930,7 @@ if (typeof document !== "undefined") (() => {
     const text = `Goal ${format(goal, unit, true)}`;
     return [s("line", { class: "goal", x1: from, x2: to, y1: y, y2: y }), s("text", { class: "strong halo", x: to, y: y - 6, "text-anchor": "end" }, text)];
   }
-  const twoTimes = view => view.before ? [h("ul", { class: "legend" }, [["var(--accent)", "Current"], ["var(--rest)", "A year before"]].map(([background, name]) => h("li", {}, h("span", {}, h("i", { class: "key", style: { background } }), name))))] : [];
+  const twoTimes = (view, visual) => view.before && !(visual.change && visual.against) ? [h("ul", { class: "legend" }, [["var(--accent)", visual.against ? measureLabel(data, visual.measures[0]) : "Current"], ["var(--rest)", headOf(otherName(visual))]].map(([background, name]) => h("li", {}, h("span", {}, h("i", { class: "key", style: { background } }), name))))] : [];
 
   function drawTime(view, visual, width, key) {
     const single = view.series.length === 1 && view.series[0].name === null, isColumns = visual.type === "columns", before = view.before ?? [];
@@ -902,7 +948,7 @@ if (typeof document !== "undefined") (() => {
         const rows = view.series.map(l => ({ color: single ? null : color(l.slot), value: exact(l.values[i], visual.unit), name: l.name, order: l.values[i] ?? -Infinity }));
         if (!single) rows.sort((a, b) => b.order - a.order);
         const now = view.series[0].values[i], old = before[i];
-        if (old !== null && old !== undefined) rows.push({ value: exact(old, visual.unit), name: `a year before${now !== null && old ? `, ${changeText(now, old, visual.unit)}` : ""}` });
+        if (old !== null && old !== undefined) rows.push({ value: exact(old, visual.unit), name: `${otherName(visual)}${now !== null && old ? `, ${changeText(now, old, visual.unit)}` : ""}` });
         return rows;
       },
       mark: (i, { x, y, line }) => {
@@ -947,7 +993,7 @@ if (typeof document !== "undefined") (() => {
     }
     if (visual.goal !== null && visual.goal !== undefined) chart.append(...goalLine(visual.goal, visual.unit, left, left + plotWidth, y(visual.goal)));
     frame.finish();
-    return single ? [...twoTimes(view), chart] : [legend(view.series, visual.by[1].dim, true), chart];
+    return single ? [...twoTimes(view, visual), chart] : [legend(view.series, visual.by[1].dim, true), chart];
   }
 
   // Parts on top of each other for every period: as columns, as areas, or as shares of 100%.
@@ -1039,7 +1085,7 @@ if (typeof document !== "undefined") (() => {
     const left = Math.max(...ticks.map(t => textWidth(format(t, visual.unit, true)))) + 10, band = Math.max(4, (width - left - 4) / rows.length), thickness = Math.min(38, band * 0.68), height = plotTop + plotHeight + 26;
     const x = i => left + band * (i + 0.5), y = value => plotTop + (top - value) / (top - bottom) * plotHeight, fits = rows.every(r => textWidth(format(r.value, visual.unit, true)) < band - 4);
     const drawn = rows.map((row, i) => {
-      const readout = () => [{ value: exact(row.value, visual.unit), name: view.whole ? `${percent(row.value / view.whole * 100)} of all` : null }, ...(row.before === null || row.before === undefined ? [] : [{ value: exact(row.before, visual.unit), name: `a year before${row.before ? `, ${changeText(row.value, row.before, visual.unit)}` : ""}` }])];
+      const readout = () => [{ value: exact(row.value, visual.unit), name: view.whole ? `${percent(row.value / view.whole * 100)} of all` : null }, ...(row.before === null || row.before === undefined ? [] : [{ value: exact(row.before, visual.unit), name: `${otherName(visual)}${row.before ? `, ${changeText(row.value, row.before, visual.unit)}` : ""}` }])];
       const group = s("g", { ...pickable(`${key}/${row.code}`, `${row.name}: ${exact(row.value, visual.unit)}`, isPicked(view.dim, row.code), () => togglePick(view.dim, row.code)), ...tooltipEvents(row.name, readout) },
         s("rect", { class: "hit", x: x(i) - band / 2, y: 0, width: band, height, rx: 4, fill: "transparent" }), s("path", { class: "mark", d: columnPath(x(i), y(0), y(row.value), thickness), fill: "var(--accent)" }),
         row.before === null || row.before === undefined ? null : s("line", { class: "earlier", x1: x(i) - thickness / 2 - 3, x2: x(i) + thickness / 2 + 3, y1: y(row.before), y2: y(row.before) }),
@@ -1063,7 +1109,7 @@ if (typeof document !== "undefined") (() => {
     });
     const ring = s("svg", { class: "ring", viewBox: `0 0 ${size} ${size}`, width: size, height: size, style: { width: `${size}px` } }, arcs,
       s("text", { class: "strong middle", x: r, y: r - 2, "text-anchor": "middle" }, format(view.whole, visual.unit, true)), s("text", { x: r, y: r + 16, "text-anchor": "middle" }, "in all"));
-    return [h("div", { class: "ringed" }, ring, partsTable(view, parts, visual, key, view.whole))];
+    return [h("div", { class: width < 430 ? "ringed tight" : "ringed" }, ring, partsTable(view, parts, visual, key, view.whole))];
   }
 
   // Rectangles that are as big as their share, put together so that they stay as square as possible.
@@ -1155,6 +1201,29 @@ if (typeof document !== "undefined") (() => {
       h("tbody", {}, view.rows.map(row => h("tr", {}, h("th", { scope: "row" }, name(row)), row.values.map(value => cell(value, false)), cell(row.total, true))), h("tr", { class: "sum" }, h("th", { scope: "row" }, "All"), view.columns.map(c => cell(c.total, true)), cell(view.whole, true)))))];
   }
 
+  // Countries and regions get darker the more there is, cities a bigger dot.
+  function drawMap(view, visual, width, key) {
+    const drawing = data.maps[view.dim], { width: W, height: H } = drawing, scale = Math.max(W / width, H / 460), values = view.groups.map(g => g.value), high = Math.max(...values), low = Math.min(...values), isPoints = drawing.kind === "cities";
+    const [accent, surface] = ["--accent", "--surface"].map(name => getComputedStyle(document.documentElement).getPropertyValue(name).trim()), from = Math.min(0, low), shade = value => mix(accent, surface, high === from ? 0.7 : 0.14 + 0.86 * (value - from) / (high - from));
+    const most = Math.min(30, width / 20) * scale, size = value => Math.max(3.5 * scale, Math.sqrt(Math.max(0, value) / (high || 1)) * most);
+    const marks = [...view.groups].sort((a, b) => b.value - a.value).map(g => {
+      const spot = drawing.places[g.code], mark = isPoints ? s("circle", { class: "mark point", cx: spot[0], cy: spot[1], r: size(g.value) }) : s("path", { class: "mark shape", d: spot, fill: shade(g.value) });
+      const share = view.whole ? percent(g.value / view.whole * 100) : null, group = s("g", { ...pickable(`${key}/${g.code}`, `${g.name}: ${exact(g.value, visual.unit)}`, isPicked(view.dim, g.code), () => togglePick(view.dim, g.code)), ...tooltipEvents(g.name, () => [{ value: exact(g.value, visual.unit), name: share && `${share} of all` }]) }, mark);
+      if (g.faded) group.classList.add("faded");
+      return group;
+    });
+    // The names of the biggest cities, where they don't cover each other.
+    const taken = [], names = !isPoints ? [] : [...view.groups].sort((a, b) => b.value - a.value).slice(0, 14).map(g => {
+      const [x, y] = drawing.places[g.code], wide = textWidth(g.name) * scale, tall = 16 * scale, left = x + size(g.value) + 4 * scale, box = [left, y - tall / 2, left + wide, y + tall / 2];
+      if (box[2] > W + 200 || taken.some(t => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) return null;
+      taken.push(box);
+      return s("text", { class: "strong halo", x: left, y, "dominant-baseline": "central", style: { fontSize: `${12 * scale}px` } }, g.name);
+    });
+    const chart = s("svg", { class: "map", viewBox: `0 0 ${W} ${H}`, height: Math.round(H / scale) }, s("path", { class: "land", d: drawing.land }), drawing.empty ? s("path", { class: "land empty", d: drawing.empty }) : null, drawing.borders ? s("path", { class: "borders", d: drawing.borders }) : null, marks, names);
+    const legendOf = isPoints ? null : h("div", { class: "ramp" }, h("span", {}, format(from, visual.unit, true)), h("i", { style: { background: `linear-gradient(to right, ${shade(from)}, ${shade((from + high) / 2)}, ${shade(high)})` } }), h("span", {}, format(high, visual.unit, true)));
+    return [chart, legendOf].filter(Boolean);
+  }
+
   // The numbers of any view as rows and columns, for "Show as table" and for the table visual.
   function gridOf(view, visual) {
     const names = visual.measures.map(m => measureLabel(data, m)), unit = visual.unit;
@@ -1163,17 +1232,17 @@ if (typeof document !== "undefined") (() => {
     if (view.kind === "waterfall") return { head: [view.unit ? view.unit.charAt(0).toUpperCase() + view.unit.slice(1) : data.dims[view.dim].label, names[0], "So far"], rows: view.steps.map(p => ({ name: p.name ?? periodText(p.start, view.unit), key: p.start, code: p.code, values: [p.value, p.to] })), total: { name: "Total", values: [view.whole] }, dim: view.unit ? undefined : view.dim };
     if (view.kind === "matrix") return { head: ["", ...view.columns.map(c => c.name), "All"], rows: view.rows.map(r => ({ name: r.name ?? periodText(r.code, view.unit), key: view.unit ? r.code : undefined, code: view.unit ? null : r.code, values: [...r.values, r.total] })), total: { name: "All", values: [...view.columns.map(c => c.total), view.whole] }, dim: view.unit ? undefined : view.dim };
     if (view.kind === "time" && view.before) {
-      return { head: [view.unit.charAt(0).toUpperCase() + view.unit.slice(1), names[0], "A year before"], rows: view.periods.map((p, i) => ({ name: periodText(p.start, view.unit) + (p.complete ? "" : " (not complete)"), key: p.start, values: [view.series[0].values[i], view.before[i]] })) };
+      return { head: [view.unit.charAt(0).toUpperCase() + view.unit.slice(1), names[0], headOf(otherName(visual))], rows: view.periods.map((p, i) => ({ name: periodText(p.start, view.unit) + (p.complete ? "" : " (not complete)"), key: p.start, values: [view.series[0].values[i], view.before[i]] })) };
     }
     if (view.kind === "time") {
       const heads = view.series.map(l => l.name ?? names[0]);
       return { head: [view.unit.charAt(0).toUpperCase() + view.unit.slice(1), ...heads], rows: view.periods.map((p, i) => ({ name: periodText(p.start, view.unit) + (p.complete ? "" : " (not complete)"), key: p.start, values: view.series.map(l => l.values[i]) })) };
     }
-    if (view.kind === "groups" || view.kind === "stacked") {
-      const label = data.dims[view.dim].label, rows = view.groups.map(g => ({ name: g.name, code: g.code, faded: g.faded, values: [g.value, ...(g.parts || []), ...(view.ranges ? [g.before] : [])] }));
+    if (view.kind === "groups" || view.kind === "stacked" || view.kind === "map") {
+      const label = data.dims[view.dim].label, rows = view.groups.map(g => ({ name: g.name, code: g.code, faded: g.faded, values: [g.value, ...(g.parts || []), ...(view.ranges || visual.against ? [g.before] : [])] }));
       if (view.other) rows.push({ name: `${view.other.count} more`, values: [view.other.value] });
       const total = view.whole === null ? null : { name: "Total", values: [view.whole] };
-      return { head: [label, names[0], ...(view.series || []).map(x => x.name), ...(view.ranges ? ["A year before"] : [])], rows, total, dim: view.dim };
+      return { head: [label, names[0], ...(view.series || []).map(x => x.name), ...(view.ranges || visual.against ? [headOf(otherName(visual))] : [])], rows, total, dim: view.dim };
     }
     if (view.kind === "share") return { head: [data.dims[view.dim].label, names[0], "Share"], dim: view.dim, rows: view.parts.map(p => ({ name: p.name, code: p.code, values: [p.value, p.value / view.whole], units: [unit, "%"] })), total: { name: "Total", values: [view.whole] } };
     if (view.kind === "heat") return { head: ["", ...view.columns], rows: view.rows.map((name, r) => ({ name, values: view.cells[r] })) };
@@ -1226,7 +1295,7 @@ if (typeof document !== "undefined") (() => {
     return !view.groups.length;
   }
 
-  const DRAWN_BY = { time: drawTime, groups: drawGroups, stacked: drawGroups, share: drawShare, heat: drawHeat, matrix: drawMatrix, scatter: drawScatter, spread: drawSpread, waterfall: drawWaterfall };
+  const DRAWN_BY = { time: drawTime, groups: drawGroups, stacked: drawGroups, share: drawShare, map: drawMap, heat: drawHeat, matrix: drawMatrix, scatter: drawScatter, spread: drawSpread, waterfall: drawWaterfall };
   function drawVisual(visual, key, width) {
     const view = viewOf(data, visual, selection), asTable = visual.type === "table" || state.tables.has(key);
     if (visual.type === "text") return { view, content: [h("p", { class: "words" }, visual.words)] };
@@ -1249,7 +1318,7 @@ if (typeof document !== "undefined") (() => {
     }
     if (change) {
       const short = { day: "numeric", month: "short" };
-      const when = view.ranges ? `${rangeText(view.ranges.now)} vs the year before` : view.unit === "week" ? `week of ${dateText(change.start, short)} vs ${dateText(change.startBefore, short)}`
+      const when = visual.against ? `vs ${otherName(visual)}, ${format(change.valueBefore, visual.unit, true)}` : view.ranges ? `${rangeText(view.ranges.now)} vs the year before` : view.unit === "week" ? `week of ${dateText(change.start, short)} vs ${dateText(change.startBefore, short)}`
         : `${periodText(change.start, view.unit)} vs ${periodText(change.startBefore, view.unit)}`;
       parts.push(h("p", { class: "change" }, h("b", {}, changeText(change.value, change.valueBefore, visual.unit)), ` ${when}`));
     }
@@ -1299,10 +1368,10 @@ if (typeof document !== "undefined") (() => {
   }
 
   function categoryChoice(index) {
-    const dim = data.dims[index], picked = selection.picks.get(index) || new Set();
+    const dim = data.dims[index], picked = selection.picks.get(index) || new Set(), counted = { kind: "rows", ...(data.tables ? { table: dim.tables[0] } : {}) };
     const text = !picked.size ? "All" : picked.size === 1 ? dim.values[[...picked][0]] : `${picked.size} selected`;
     return choice(`d${index}`, [`${dim.label}: `, h("b", {}, text)], picked.size > 0, () => {
-      const sizes = addUp(data, matchingLines(data, selection, index), { kind: "rows" }, i => dim.codes[i]);
+      const sizes = addUp(data, matchingLines(data, selection, index), counted, i => dim.codes[i]);
       const list = h("div", { class: "list" });
       const fill = () => list.replaceChildren(...dim.values.map((name, code) => [name, code]).filter(([name]) => name.toLowerCase().includes(state.search.toLowerCase())).slice(0, 300)
         .map(([name, code]) => h("label", {}, h("input", { type: "checkbox", checked: picked.has(code), onchange: () => togglePick(index, code) }), h("span", {}, name), h("small", {}, (sizes.get(code) ?? 0).toLocaleString()))));
@@ -1316,7 +1385,7 @@ if (typeof document !== "undefined") (() => {
 
   function renderFilters() {
     const active = selection.picks.size > 0 || selection.range !== null;
-    const rows = matchingLines(data, selection), shown = data.counts ? rows.reduce((sum, i) => sum + data.counts[i], 0) : rows.length;
+    const owner = ownerOf(data), rows = matchingLines(data, selection).filter(i => !owner || owner[i] === 0), shown = data.counts ? rows.reduce((sum, i) => sum + data.counts[i], 0) : rows.length;
     const chips = [...selection.picks].filter(([dim]) => !data.filters.includes(dim)).map(([dim, codes]) => h("button", {
       type: "button", class: "button chip on", "aria-label": `Remove filter ${data.dims[dim].label}`, onclick: () => { selection.picks.delete(dim); render(); },
     }, `${data.dims[dim].label}: `, h("b", {}, codes.size === 1 ? data.dims[dim].values[[...codes][0]] : `${codes.size} selected`), " ", sign("close")));
@@ -1331,7 +1400,7 @@ if (typeof document !== "undefined") (() => {
 
   function usualSize(visual) {
     const isTime = visual.by[0]?.unit !== undefined, wide = isTime ? "wide" : "half";
-    return { line: "wide", area: "wide", columns: wide, waterfall: wide, share: isTime ? "wide" : "narrow", stacked: "half", heatmap: "half", matrix: "wide", table: "wide", donut: "half", treemap: "half", funnel: "half", scatter: "half", spread: "half", text: "full" }[visual.type] ?? "narrow";
+    return { line: "wide", area: "wide", columns: wide, waterfall: wide, share: isTime ? "wide" : "narrow", stacked: "half", heatmap: "half", matrix: "wide", table: "wide", donut: "half", treemap: "half", funnel: "half", map: "wide", scatter: "half", spread: "half", text: "full" }[visual.type] ?? "narrow";
   }
   const onPage = visual => (visual.page ?? 0) === state.page;
   const SIZES = ["narrow", "half", "wide", "full"], SPANS = { narrow: 4, half: 6, wide: 8, full: 12 };
@@ -1451,7 +1520,15 @@ if (typeof document !== "undefined") (() => {
       tile.querySelector("h2").textContent = titleOf(data, visual, view.unit);
       const notes = [];
       if (view.kind === "time" && view.unit !== visual.by[0].unit) notes.push(`shown by ${view.unit}`);
+      if (visual.against && visual.type !== "card" && view.kind === "groups") notes.push(`the marks show ${otherName(visual)}`);
+      if (data.tables) {
+        const tables = tablesIn(visual), names = some => some.map(text => inSentence(text)).join(" and ");
+        const others = tables.filter(t => t && data.tables[t].date && (selection.range || visual.by[0]?.dim === data.date)), unlinked = [...selection.picks.keys()].filter(dim => tables.length && !tables.every(t => data.dims[dim].tables.includes(t)));
+        if (others.length) notes.push(names(others.map(t => `${data.tables[t].label} by ${inSentence(data.tables[t].date)}`)));
+        if (unlinked.length) notes.push(`not filtered by ${names(unlinked.map(dim => data.dims[dim].label))}`);
+      }
       if (view.ranges) notes.push(`${rangeText(view.ranges.now)}${visual.type === "table" ? "" : ", the marks show the same days a year before"}`);
+      if (view.lost?.length) notes.push(`not found on the map: ${view.lost.slice(0, 5).join(", ")}${view.lost.length > 5 ? ` and ${view.lost.length - 5} more` : ""}`);
       if (view.other) notes.push(`${view.other.count} more not shown${isAdditive(visual.measures[0]) ? `, ${format(view.other.value, visual.unit, true)} together` : ""}`);
       if (view.hidden) notes.push(`${view.hidden} more not shown`);
       if (view.kind === "time" && view.canZoom && !state.editing) notes.push(`click a ${view.unit} to zoom in`);
@@ -1565,14 +1642,18 @@ if (typeof document !== "undefined") (() => {
   const saveDashboard = () => download("dashboard.html", savedPage(), "text/html");
   const saveLayout = () => download("pandex-dashboard.txt", layoutText(data), "text/plain");
 
+  // Entries are [value, label, group]. Groups are only shown if there are several.
   function options(entries, selected) {
-    return entries.map(([value, label]) => h("option", { value, selected: String(value) === String(selected) }, label));
+    const option = ([value, label]) => h("option", { value, selected: String(value) === String(selected) }, label), groups = [...new Set(entries.map(([, , group]) => group).filter(Boolean))];
+    if (groups.length < 2) return entries.map(option);
+    return [...entries.filter(([, , group]) => !group).map(option), ...groups.map(group => h("optgroup", { label: group }, entries.filter(([, , own]) => own === group).map(option)))];
   }
+  const tableName = i => i === undefined ? null : data.tables?.[i]?.label;
 
   const KINDS = [["rows", "Number of rows"], ["total", "Total of"], ["average", "Average of"], ["lowest", "Lowest"], ["highest", "Highest"], ["different", "Number of different"]];
   const TYPE_NAMES = {
     card: "Key figure", line: "Line", area: "Areas on top of each other", columns: "Columns", bars: "Bars", stacked: "Stacked bars", share: "Share of the whole", donut: "Donut", treemap: "Treemap", funnel: "Funnel", waterfall: "Waterfall",
-    heatmap: "Heatmap", matrix: "Matrix with totals", table: "Table",
+    map: "Map", heatmap: "Heatmap", matrix: "Matrix with totals", table: "Table",
   };
   const FAMILIES = [["chart", "A number, chart or table"], ["scatter", "Two numbers against each other"], ["spread", "How the values of a column are spread"], ["text", "A note"]];
   const OVER_TIME = [["", "As it is"], ["all", "Added up"], ["year", "Added up within each year"], ["smooth", "The average of the last 3"], ["change", "Its growth"]];
@@ -1580,42 +1661,46 @@ if (typeof document !== "undefined") (() => {
   function openEditor(index, kind = "chart") {
     const dialog = page(".editor"), isNew = index === null;
     const close = () => { dialog.close(); dialog.replaceChildren(); };
-    const category = data.dims.findIndex(d => d.type === "category" && d.values.length > 1), usual = data.amounts.length ? { kind: data.amounts[0].usual, amount: 0 } : { kind: "rows" };
+    const category = data.dims.findIndex(d => d.type === "category" && d.values.length > 1), inTable = measure => !data.tables ? measure : { ...measure, table: measure.kind === "rows" ? measure.table ?? 0 : measure.kind === "different" ? data.dims[measure.dim].tables[0] : data.amounts[measure.amount].table }, usual = inTable(data.amounts.length ? { kind: data.amounts[0].usual, amount: 0 } : { kind: "rows" });
     const firstBy = category >= 0 ? [{ dim: category }] : data.date !== null ? [{ dim: data.date, unit: data.unit }] : [];
     const draft = structuredClone(isNew ? { type: kind === "card" ? "card" : null, title: null, measures: [usual], by: kind === "card" ? [] : firstBy, top: null, unit: null, size: null, page: state.page } : data.visuals[index]);
 
     // One measure: what is calculated, and from which column.
     function measureFields(measure, change) {
-      const columns = measure.kind === "different" ? data.dims.map((d, i) => [i, d.label]) : data.amounts.map((a, i) => [i, a.label]);
-      const make = (kindOf, column) => kindOf === "rows" ? { kind: kindOf } : kindOf === "different" ? { kind: kindOf, dim: column } : { kind: kindOf, amount: column };
+      const columns = measure.kind === "different" ? data.dims.map((d, i) => [i, d.label, d.of]) : data.amounts.map((a, i) => [i, a.label, tableName(a.table)]);
+      const make = (kindOf, column) => inTable(kindOf === "rows" ? { kind: kindOf } : kindOf === "different" ? { kind: kindOf, dim: column } : { kind: kindOf, amount: column });
       const possible = KINDS.filter(([k]) => k === "rows" || (k === "different" ? data.dims.length : data.amounts.length));
       return h("div", { class: "pair" },
         h("select", { "aria-label": "What to calculate", onchange: event => { const k = event.target.value, sameList = (k === "different") === (measure.kind === "different") && measure.kind !== "rows"; change(make(k, sameList ? measure.dim ?? measure.amount : 0)); } }, options(possible, measure.kind)),
-        measure.kind === "rows" ? null : h("select", { "aria-label": "Column", onchange: event => change(make(measure.kind, Number(event.target.value))) }, options(columns, measure.dim ?? measure.amount)));
+        measure.kind === "rows" ? data.tables?.length > 1 ? h("select", { "aria-label": "Of which table", onchange: event => change({ kind: "rows", table: Number(event.target.value) }) }, options(data.tables.map((t, i) => [i, t.label]), measure.table ?? 0)) : null : h("select", { "aria-label": "Column", onchange: event => change(make(measure.kind, Number(event.target.value))) }, options(columns, measure.dim ?? measure.amount)));
     }
 
     const familyOf = () => ["scatter", "spread", "text"].includes(draft.type) ? draft.type : "chart";
     function choose(family) {
-      const plain = { versus: null, run: null, change: false, smooth: null, goal: null, top: null };
+      const plain = { versus: null, against: null, run: null, change: false, smooth: null, goal: null, top: null };
       if (family === "text") Object.assign(draft, plain, { type: "text", words: draft.words ?? "", measures: [], by: [], unit: null });
-      else if (family === "spread") Object.assign(draft, plain, { type: "spread", measures: [{ kind: "total", amount: 0 }], by: [], unit: null });
-      else if (family === "scatter") Object.assign(draft, plain, { type: "scatter", measures: [0, Math.min(1, data.amounts.length - 1)].map(amount => ({ kind: data.amounts[amount].usual, amount })), by: [{ dim: category }] });
+      else if (family === "spread") Object.assign(draft, plain, { type: "spread", measures: [inTable({ kind: "total", amount: 0 })], by: [], unit: null });
+      else if (family === "scatter") Object.assign(draft, plain, { type: "scatter", measures: [0, Math.min(1, data.amounts.length - 1)].map(amount => inTable({ kind: data.amounts[amount].usual, amount })), by: [{ dim: category }] });
       else Object.assign(draft, { type: null, measures: [usual], by: firstBy });
       draw();
     }
 
+    // Only what the tables of the chosen numbers know can be used to group them.
+    const fits = dim => !data.tables || tablesIn(draft).every(t => data.dims[dim].tables.includes(t));
+
     function draw() {
+      if (data.tables) draft.by = draft.by.filter(d => fits(d.dim));
       const family = familyOf(), field = (label, ...content) => h("div", { class: "field" }, h("span", {}, label), content), ready = family !== "text" || draft.words.trim();
       const possible = FAMILIES.filter(([name]) => name === "chart" || name === "text" || data.amounts.length && (name === "spread" ? !data.counts : category >= 0));
       const start = [h("h2", {}, isNew ? "Add a visual" : "Edit this visual"), kind === "card" && isNew ? null : draft.type === "card" ? null : field("What kind", h("select", { "aria-label": "What kind", onchange: event => choose(event.target.value) }, options(possible, family)))];
       const pages = data.pages?.length > 1 ? field("On the page", h("select", { "aria-label": "On the page", onchange: event => { draft.page = Number(event.target.value); } }, options(data.pages.map((name, i) => [i, name]), draft.page ?? 0))) : null;
       const title = placeholder => field("Title", h("input", { type: "text", value: draft.title, placeholder, onchange: event => { draft.title = event.target.value.trim() || null; draw(); } }));
-      const ends = h("div", { class: "ends" }, h("button", { type: "button", class: "button main", disabled: !ready, onclick: () => { isNew ? data.visuals.push(draft) : data.visuals.splice(index, 1, draft); close(); render(); } }, isNew ? "Add" : "Apply"), h("button", { type: "button", class: "button", onclick: close }, "Cancel"));
+      const ends = h("div", { class: "ends" }, h("button", { type: "button", class: "button main", disabled: !ready, onclick: () => { isNew ? data.visuals.push(draft) : data.visuals.splice(index, 1, draft); close(); render(); if (data.bare) window.parent.postMessage({ pandexai: "chart", text: visualText(data, { ...draft, size: null }) }, "*"); } }, isNew ? "Add" : "Apply"), h("button", { type: "button", class: "button", onclick: close }, "Cancel"));
       if (family === "chart") return drawChartForm(start, field, [pages, ends]);
 
-      const redraw = action => value => { action(value); draw(); }, categories = data.dims.map((d, i) => [d, i]).filter(([d]) => d.type === "category" && d.values.length > 1).map(([d, i]) => [i, d.label]);
+      const redraw = action => value => { action(value); draw(); }, categories = data.dims.map((d, i) => [d, i]).filter(([d, i]) => d.type === "category" && d.values.length > 1 && fits(i)).map(([d, i]) => [i, d.label, d.of]);
       const fields = family === "text" ? [field("The note", h("textarea", { rows: 5, maxlength: 600, "aria-label": "The note", oninput: event => { draft.words = event.target.value; ends.firstChild.disabled = !draft.words.trim(); body.firstChild.textContent = draft.words; } }, draft.words))]
-        : family === "spread" ? [field("Of which column", h("select", { "aria-label": "Of which column", onchange: event => { draft.measures[0].amount = Number(event.target.value); draw(); } }, options(data.amounts.map((a, i) => [i, a.label]), draft.measures[0].amount))), title(titleOf(data, { ...draft, title: null }))]
+        : family === "spread" ? [field("Of which column", h("select", { "aria-label": "Of which column", onchange: event => { draft.measures[0] = inTable({ kind: "total", amount: Number(event.target.value) }); draw(); } }, options(data.amounts.map((a, i) => [i, a.label, tableName(a.table)]), draft.measures[0].amount))), title(titleOf(data, { ...draft, title: null }))]
         : [field("To the right", measureFields(draft.measures[0], redraw(value => { draft.measures[0] = value; }))), field("Upwards", measureFields(draft.measures[1], redraw(value => { draft.measures[1] = value; }))), field("One dot for each", h("select", { "aria-label": "One dot for each", onchange: event => { draft.by = [{ dim: Number(event.target.value) }]; draw(); } }, options(categories, draft.by[0].dim))), title(titleOf(data, { ...draft, title: null }))];
       const body = h("div", { class: "body" });
       dialog.replaceChildren(h("form", { class: "form", method: "dialog", onsubmit: event => event.preventDefault() }, h("div", { class: "fields" }, start, fields, pages, ends),
@@ -1624,7 +1709,7 @@ if (typeof document !== "undefined") (() => {
     }
 
     function drawChartForm(start, field, last) {
-      const dims = data.dims.map((d, i) => [d, i]), text = event => event.target.value.trim() || null;
+      const dims = data.dims.map((d, i) => [d, i]).filter(([, i]) => fits(i)), text = event => event.target.value.trim() || null;
       const types = possibleTypes(data, draft.measures, draft.by);
       if (!types.includes(draft.type)) draft.type = types[0];
       if (draft.type !== "table") draft.measures.length = 1;
@@ -1634,13 +1719,14 @@ if (typeof document !== "undefined") (() => {
       const put = (a, kind, b, bottom) => { const upper = b ? { kind, a, b } : a; draft.measures[0] = bottom ? { kind: "ratio", top: upper, bottom } : upper; };
       const isTime = draft.by.length === 1 && draft.by[0].unit !== undefined, adds = draft.measures.every(isAdditive), overTime = isTime && ["line", "columns", "table"].includes(draft.type), canCompare = data.date !== null && draft.by.length < 2 && ["card", "line", "columns", "bars", "table"].includes(draft.type), canAim = draft.by.length < 2 && ["card", "line", "columns", "bars"].includes(draft.type);
       if (!overTime || !adds && draft.run) Object.assign(draft, { run: null, change: overTime && draft.change, smooth: overTime ? draft.smooth : null });
-      if (!canCompare) draft.versus = null;
+      const canMeet = draft.by.length < 2 && ["card", "line", "columns", "bars"].includes(draft.type);
+      if (draft.versus === "measure" ? !canMeet : !canCompare) Object.assign(draft, { versus: null, against: null });
       if (!canAim) draft.goal = null;
       const course = draft.change ? "change" : draft.smooth ? "smooth" : draft.run ?? "";
       const byValue = d => d ? `${d.dim}/${d.unit || ""}` : "";
       const byOf = value => { const [dim, unit] = value.split("/"); return value ? { dim: Number(dim), ...(unit ? { unit } : {}) } : null; };
-      const firstChoices = [["", "Nothing, one number"], ...dims.flatMap(([d, i]) => d.type === "date" ? UNITS.slice(UNITS.indexOf(data.step)).map(unit => [`${i}/${unit}`, `${d.label}: ${unit}`]) : d.values.length > 1 ? [[`${i}/`, d.label]] : [])];
-      const secondChoices = [["", "Nothing"], ...dims.filter(([d, i]) => d.type === "category" && d.values.length > 1 && i !== draft.by[0]?.dim).map(([d, i]) => [`${i}/`, d.label])];
+      const firstChoices = [["", "Nothing, one number"], ...dims.flatMap(([d, i]) => d.type === "date" ? UNITS.slice(UNITS.indexOf(data.step)).map(unit => [`${i}/${unit}`, `${d.label}: ${unit}`, d.of]) : d.values.length > 1 ? [[`${i}/`, d.label, d.of]] : [])];
+      const secondChoices = [["", "Nothing"], ...dims.filter(([d, i]) => d.type === "category" && d.values.length > 1 && i !== draft.by[0]?.dim).map(([d, i]) => [`${i}/`, d.label, d.of])];
       const redraw = change => value => { change(value); draw(); };
 
       const preview = h("div", { class: "preview" }, h("div", { class: `tile${draft.type === "card" ? " card" : ""}` }, h("div", { class: "head" }, h("h2", {})), h("div", { class: "body" })));
@@ -1658,7 +1744,8 @@ if (typeof document !== "undefined") (() => {
           draft.by.length && draft.type !== "table" ? field("Split by", h("select", { "aria-label": "Split by", onchange: event => { const by = byOf(event.target.value); draft.by = by ? [draft.by[0], by] : [draft.by[0]]; draw(); } }, options(secondChoices, byValue(draft.by[1])))) : null,
           types.length > 1 ? field("Shown as", h("select", { "aria-label": "Shown as", onchange: event => { draft.type = event.target.value; draw(); } }, options(types.map(t => [t, TYPE_NAMES[t]]), draft.type))) : null,
           overTime ? field("Over time", h("select", { "aria-label": "Over time", onchange: event => { const chosen = event.target.value; Object.assign(draft, { run: ["all", "year"].includes(chosen) ? chosen : null, smooth: chosen === "smooth" ? 3 : null, change: chosen === "change" }); draw(); } }, options(OVER_TIME.filter(([name]) => adds || !["all", "year"].includes(name)), course))) : null,
-          canCompare ? h("label", { class: "field tick" }, h("input", { type: "checkbox", checked: Boolean(draft.versus), onchange: event => { draft.versus = event.target.checked ? "year" : null; draw(); } }), "Compare with last year") : null,
+          canCompare || canMeet ? field("Compared with", h("select", { "aria-label": "Compared with", onchange: event => { const versus = event.target.value || null; Object.assign(draft, { versus, against: versus === "measure" ? draft.against ?? inTable(data.amounts.length > 1 ? { kind: data.amounts[1].usual, amount: 1 } : { kind: "rows" }) : null }); draw(); } },
+            options([["", "Nothing"], ...(canCompare ? [["year", "Last year"]] : []), ...(canMeet ? [["measure", "Another number, such as a target"]] : [])], draft.versus ?? "")), draft.against ? measureFields(draft.against, redraw(value => { draft.against = value; })) : null) : null,
           canAim ? field("Goal", h("input", { type: "number", step: "any", placeholder: "None", value: draft.goal === null || draft.goal === undefined ? null : draft.unit === "%" ? draft.goal * 100 : draft.goal, onchange: event => { const goal = Number(event.target.value); draft.goal = event.target.value === "" || !Number.isFinite(goal) ? null : draft.unit === "%" ? goal / 100 : goal; draw(); } })) : null,
           ["bars", "columns", "stacked", "treemap", "matrix", "table"].includes(draft.type) && data.dims[draft.by[0].dim].type === "category" ? field("How many at most", h("input", { type: "number", min: 1, max: 500, placeholder: "10", value: draft.top, onchange: event => { draft.top = Math.max(1, Math.round(Number(event.target.value))) || null; draw(); } })) : null,
           field("Unit, such as € or kg (% for shares)", h("input", { type: "text", maxlength: 6, value: draft.unit, onchange: event => { draft.unit = text(event)?.replace(/\s/g, "") ?? null; draw(); } })),
@@ -1681,6 +1768,7 @@ if (typeof document !== "undefined") (() => {
 
   // ---------------------------------------------------------------- start
 
+  document.body.classList.toggle("bare", Boolean(data.bare));
   if (!framed) page("footer").textContent = `Made with PandexAI from ${data.rowCount.toLocaleString()} rows of ${data.source}. Everything is in this file: it works without internet and sends nothing anywhere.`;
   render();
   let width = innerWidth;

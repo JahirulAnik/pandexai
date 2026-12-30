@@ -251,8 +251,9 @@ def test_a_connection_that_is_kept(tmp_path, monkeypatch):
     connection, source = {"engine": "postgresql", "host": "db", "database": "shop", "name": "shop"}, {"kind": "database", "schema": "shop", "table": "orders"}
     signed_in = lambda: sum(isinstance(s, tuple) for s in seen)  # noqa: E731
     look({"kind": "database"}, connection, "x")
-    assert look(source, {**connection, "name": "renamed"}, "x")["tables"][0]["columns"] == ["id", "code", "amount"]
-    assert signed_in() == 1 and seen.count("rolled back") == 2 and "closed" not in seen
+    seen_table = look(source, {**connection, "name": "renamed"}, "x")["tables"][0]
+    assert seen_table["columns"] == ["id", "code", "amount"] and seen_table["kinds"] == ["number", "text", "number"]
+    assert signed_in() == 1 and seen.count("rolled back") == 3 and "closed" not in seen  # once more, because it knows no sizes
     next(iter(sources.KEPT.values())).close()                                                     # the server has hung up in the meantime
     assert len(look(source, connection, "x")["tables"][0]["rows"]) == 3 and signed_in() == 2
     with pytest.raises(ValueError, match="couldn't answer"):
@@ -284,14 +285,19 @@ def test_how_the_other_databases_are_opened(monkeypatch):
 def test_the_tables_of_snowflake():
     class Cursor:
         def execute(self, sql):
-            self.sql, self.description = sql, [("created_on",), ("name",), ("database_name",), ("schema_name",)]
+            self.sql, self.description = sql, [("created_on",), ("name",), ("database_name",), ("schema_name",), ("rows",)]
 
         def fetchall(self):
             assert self.sql in ('show tables in database "SH""OP"', 'show views in database "SH""OP"')
-            return [(0, "ORDERS", "SH", "PUBLIC"), (0, "X", "SH", "INFORMATION_SCHEMA")] if "tables" in self.sql else [(0, "BIG", "SH", "PUBLIC")]
+            return [(0, "ORDERS", "SH", "PUBLIC", 5_000_000), (0, "X", "SH", "INFORMATION_SCHEMA", 1)] if "tables" in self.sql else [(0, "BIG", "SH", "PUBLIC", None)]
 
     opened = types.SimpleNamespace(cursor=Cursor)
-    assert list_tables(opened, "snowflake", {"database": 'SH"OP'}) == [{"schema": "SH.PUBLIC", "name": "BIG", "is_view": True}, {"schema": "SH.PUBLIC", "name": "ORDERS", "is_view": False}]
+    assert list_tables(opened, "snowflake", {"database": 'SH"OP'}) == [{"schema": "SH.PUBLIC", "name": "BIG", "is_view": True}, {"schema": "SH.PUBLIC", "name": "ORDERS", "is_view": False, "size": 5_000_000}]
+
+
+def test_the_kinds_of_columns():
+    day, now = datetime.date(2025, 3, 1), datetime.datetime(2025, 3, 1, 8)
+    assert [sources._kind(v) for v in ([1, None, decimal.Decimal(2)], [day, now], [None, None], ["1"], [True], [day, "x"], [])] == ["number", "date", "text", "text", "text", "text", "text"]
 
 
 def test_values_are_written_so_that_they_can_be_read_again():

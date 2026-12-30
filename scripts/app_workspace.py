@@ -1,5 +1,6 @@
 import base64
 import binascii
+import hashlib
 import json
 import os
 import re
@@ -128,8 +129,11 @@ class Workspace:
         self.running = {}
         self.helpers = {}
         self.stopped = set()
-        self.previews = {}
+        self.previews, self.sheet_names = {}, {}
         self.undoable = {}
+        from app_links import Links  # it needs Problem from here
+
+        self.links = Links(self)
 
     # ---------------------------------------------------------------- files
 
@@ -155,10 +159,19 @@ class Workspace:
         """The full path of a file the app may open: a listed one, or anything in a results folder."""
         full = os.path.realpath(os.path.join(self.folder, str(file_id)))
         inside = os.path.relpath(full, os.path.realpath(self.folder)).replace(os.sep, "/").split("/")
-        is_result = len(inside) > 1 and inside[0].endswith("_results") and os.path.splitext(full)[1] in (".xlsx", ".html")
+        is_result = len(inside) > 1 and inside[0].endswith("_results") and os.path.splitext(full)[1] in (".xlsx", ".csv", ".html")
         if inside[0] == ".." or not (is_result or file_id in {f["id"] for f in self.files()}) or not os.path.isfile(full):
             raise Problem(f"'{file_id}' isn't in the folder any more.")
         return full
+
+    def sheets(self, file_id):
+        """The sheets of a workbook that have data, remembered until it changes."""
+        mark = self.mark(file_id)
+        if self.sheet_names.get(file_id, (None,))[0] != mark:
+            from loaders import sheets_with_data
+
+            self.sheet_names[file_id] = (mark, _with_extras(lambda: sheets_with_data(os.path.join(self.folder, file_id))))
+        return self.sheet_names[file_id][1]
 
     def mark(self, file_id):
         """Changes whenever the file does."""
@@ -397,6 +410,7 @@ class Workspace:
             made = report.get("cleaned_file") or report.get("gathered_file") or report.get("prepared_file") or command == "sql" and report.get("saved_file")
             if made:
                 recipes = self._recipes()
+                self._follow_kind(made, recipes)
                 recipes[made] = {"command": command, "files": files, "options": options, "marks": marks, "made": self.mark(made)}
                 write_json(os.path.join(self.store, "recipes.json"), recipes)
             return entry
@@ -462,6 +476,28 @@ class Workspace:
                 return entry["report"]
         return {}
 
+    def _follow_kind(self, made, recipes):
+        """A result that has become too long for Excel is a CSV file from then on. Whatever goes by the name
+        of the Excel file gets the new one."""
+        stem, kind = os.path.splitext(made)
+        before = stem + {".xlsx": ".csv", ".csv": ".xlsx"}.get(kind, kind)
+        if before == made or before not in recipes or os.path.exists(os.path.join(self.folder, before)):
+            return
+
+        def renamed(value):
+            if isinstance(value, dict):
+                return {renamed(k): renamed(v) for k, v in value.items()}
+            if isinstance(value, list):
+                return [renamed(v) for v in value]
+            return made + value[len(before):] if isinstance(value, str) and (value == before or value.startswith(f"{before}::")) else value
+
+        del recipes[before]
+        recipes.update(renamed(recipes))
+        for path in [*(os.path.join(self.store, name) for name in ("links.json", "alerts.json", "stored.json")), *(os.path.join(self._dashboard_folder(d["id"]), "info.json") for d in self.dashboards())]:
+            known = read_json(path, None)
+            if known is not None and renamed(known) != known:
+                write_json(path, renamed(known))
+
     def _made_with(self, command):
         return {f: r for f, r in self._recipes().items() if r["command"] == command and os.path.exists(os.path.join(self.folder, f))}
 
@@ -519,12 +555,64 @@ class Workspace:
         with open(os.path.join(folder, "shared.html" if shared else "page.html"), "rb") as f:
             return f.read()
 
+    def private_page(self, dashboard_id, rows):
+        """The page for somebody who may only see some rows: {"column", "values"}. It holds no others, and it
+        is made anew when the dashboard is. A dashboard that doesn't have the column is not for them."""
+        folder, info = self._dashboard_folder(dashboard_id), self.dashboard(dashboard_id)
+
+        def read(known):
+            if "problem" in known:
+                raise Problem(known["problem"])
+            with open(page, "rb") as f:
+                return f.read()
+
+        name = f"private-{hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()[:20]}"
+        page, note = os.path.join(folder, f"{name}.html"), os.path.join(folder, f"{name}.json")
+        known = read_json(note, {})
+        if known.get("built") == info["built"]:
+            try:
+                return read(known)  # nobody has to wait for a run that is going on
+            except OSError:
+                pass
+        with self.lock:
+            info, known = self.dashboard(dashboard_id), read_json(note, {})
+            if known.get("built") != info["built"]:
+                rows_file = os.path.join(folder, f"{name}.rows")
+                write_json(rows_file, [rows])
+                try:
+                    self._build_page(folder, dict(info), [f"--layout={os.path.join(folder, 'layout.txt')}", "--locked", f"--rows={rows_file}"], f"{name}.html")
+                    known = {"built": info["built"]}
+                except Problem as e:
+                    known = {"built": info["built"], "problem": str(e)}
+                finally:
+                    os.remove(rows_file)
+                write_json(note, known)
+            return read(known)
+
+    def choices(self):
+        """The columns of the shared dashboards by which rows can be kept private, with their values."""
+        found = {}
+        for info in self.dashboards():
+            if info["shared"]:
+                path = os.path.join(self._dashboard_folder(info["id"]), "choices.json")
+                if not os.path.exists(path):  # it was shared with an older version
+                    try:
+                        with self.lock:
+                            self._build(info["id"])
+                    except (Problem, OSError):
+                        continue
+                for entry in read_json(path, []):
+                    known = found.setdefault(entry["column"], {"column": entry["column"], "values": [], "dashboards": []})
+                    known["values"] = sorted({*known["values"], *entry["values"]}, key=lambda v: (v.lower(), v))
+                    known["dashboards"].append(info["title"])
+        return sorted(found.values(), key=lambda e: (-len(e["dashboards"]), len(e["values"]) > 40, e["column"].lower()))
+
     def layout(self, dashboard_id):
         """What a dashboard shows, as it is written down: {"charts", "filters", "settings"}."""
         from dashboard import read_layout
 
         layout = read_layout(os.path.join(self._dashboard_folder(dashboard_id), "layout.txt"))
-        return {"charts": layout.pop("visuals"), "filters": layout.pop("filters"), "settings": layout}
+        return {"charts": layout.pop("visuals"), "filters": layout.pop("filters"), "settings": {k: v for k, v in layout.items() if k not in ("with", "links")}}
 
     def dashboard_facts(self, dashboard_id):
         """The main numbers of its charts."""
@@ -534,16 +622,26 @@ class Workspace:
                 facts = self._build(dashboard_id)[1]
         return facts
 
+    def figures(self, dashboard_id):
+        """The key figures of a dashboard, for an alert about one of them: [{"title", "what", "unit"}]."""
+        found = []
+        for visual in self.dashboard_facts(dashboard_id)["visuals"]:
+            match = re.fullmatch(r"(?:([^:\"]+):\s+)?(.+?)(?:\s+(?:vs|versus|compared|goal|target|running)\b.*?)?(?:\s+in\s+(\S+))?(?:\s+(?:narrow|half|wide|full))?", visual["visual"]) if visual["shown_as"] == "card" else None
+            if match:
+                what = re.sub(r"\s+(?:vs|versus|compared|goal|target|running)\b.*$", "", match[2])
+                found.append({"title": match[1] or what[:1].upper() + what[1:], "what": what, "unit": match[3]})
+        return {"file": self.dashboard(dashboard_id)["file"], "figures": found}
+
     def make_dashboard(self, file_id, title, run_id=None):
         return self.build_dashboard(file_id, title, run_id)[0]
 
-    def build_dashboard(self, file_id, title, run_id=None, charts=(), filters=()):
+    def build_dashboard(self, file_id, title, run_id=None, charts=(), filters=(), also=()):
         """A new dashboard with the given charts, or with ones that suit the data. They are written
-        down as its layout, so that it can be changed, and built again from newer numbers. Returns
-        its description and the report."""
+        down as its layout, so that it can be changed, and built again from newer numbers. "also" are
+        tables that it uses without a link. Returns its description and the report."""
         settings, dashboard_id = self.settings(), secrets.token_hex(6)
         folder = os.path.join(self.store, "dashboards", dashboard_id)
-        info = {"id": dashboard_id, "title": one_line(title, 80) or "Dashboard", "file": file_id, "shared": False}
+        info = {"id": dashboard_id, "title": one_line(title, 80) or "Dashboard", "file": file_id, "shared": False, **({"also": list(also)} if also else {})}
         look = {"title": info["title"], "color": settings["color"] or USUAL_COLOR}
         with self.lock:
             os.makedirs(folder)
@@ -574,7 +672,12 @@ class Workspace:
 
     def _build_page(self, folder, info, line, name, run_id=None):
         logo = [f"--logo={os.path.join(folder, n)}" for n in os.listdir(folder) if n.startswith("logo.")]
-        info["mark"] = self.mark(info["file"])
+        info["mark"], model = self.mark(info["file"]), self.links.around(info["file"], info.get("also", ()))
+        info.pop("model", None)
+        if model:
+            info["model"], info["marks"] = model, {t["file"]: self.mark(t["file"]) for t in model["tables"]}
+            write_json(os.path.join(folder, "model.json"), {**model, "tables": [{**t, "file": self.path(t["file"])} for t in model["tables"]]})
+            line = [*line, f"--model={os.path.join(folder, 'model.json')}"]
         report = self.execute("dashboard", [*line, *logo], [self.path(info["file"])], run_id or secrets.token_hex(4))
         if "warning" in report:
             raise Problem(report["warning"])
@@ -597,10 +700,14 @@ class Workspace:
         folder, info = self._dashboard_folder(dashboard_id), self.dashboard(dashboard_id)
         layout, shared = f"--layout={os.path.join(folder, 'layout.txt')}", os.path.join(folder, "shared.html")
         if info["shared"]:
-            seen = self._build_page(folder, info, [layout, "--locked"], "shared.html", run_id)["columns_in_the_page"]
+            choices = f"--choices={os.path.join(folder, 'choices.json')}"
+            seen = self._build_page(folder, info, [layout, "--locked", choices], "shared.html", run_id)["columns_in_the_page"]
             info["shared_columns"] = seen
         elif os.path.exists(shared):
             os.remove(shared)
+        for name in os.listdir(folder):  # they were made from older numbers
+            if name.startswith("private-"):
+                os.remove(os.path.join(folder, name))
         report = self._build_page(folder, info, [layout], "page.html", run_id)
         return self._finish(folder, info, report), report
 
@@ -610,17 +717,24 @@ class Workspace:
         info = self.dashboard(dashboard_id)
         try:
             # Usually nothing has changed. Then nobody has to wait for a run that is going on.
-            if not always and not self._outdated(info["file"]) and self.mark(info["file"]) == info.get("mark"):
+            if not always and self._is_current(info):
                 return info
             with self.lock:
-                self.refresh(info["file"])
+                for file_id in [info["file"], *(t["file"] for t in (self.links.around(info["file"], info.get("also", ())) or {"tables": []})["tables"])]:
+                    self.refresh(file_id)
                 info = self.dashboard(dashboard_id)
-                if always or self.mark(info["file"]) != info.get("mark"):
+                if always or not self._is_current(info):
                     info, _report = self._build(dashboard_id)
         except (Problem, OSError) as e:
             missing = isinstance(e, FileNotFoundError)
             info["problem"] = f"'{split_sheet(info['file'])[0]}' isn't in the folder any more." if missing else str(e)
         return info
+
+    def _is_current(self, info):
+        """Whether a dashboard shows the newest numbers of its file, and of the ones that are linked with it."""
+        model = self.links.around(info["file"], info.get("also", ()))
+        marks = {info["file"]: info.get("mark"), **(info.get("marks", {}) if model else {})}
+        return model == info.get("model") and all(not self._outdated(f) and self.mark(f) == mark for f, mark in marks.items())
 
     def change_dashboard(self, dashboard_id, charts, title=None, filters=None, run_id=None):
         """Gives a dashboard other charts and keeps the rest of it. Returns its description and the report."""
@@ -628,11 +742,33 @@ class Workspace:
         settings = {k: v for k, v in before["settings"].items() if k != "logo"} | ({"title": one_line(title, 80)} if title else {})
         return self._change(dashboard_id, _layout_text(settings, charts, before["filters"] if filters is None else filters), KEEP, _all_charts_or_none, run_id)
 
+    def add_chart(self, dashboard_id, file_id, line, line_alone):
+        """Puts one more chart on a dashboard, about its own file or about another one."""
+        with self.lock:
+            folder, before = self._dashboard_folder(dashboard_id), self.dashboard(dashboard_id)
+            known = {before["file"], *(t["file"] for t in (self.links.around(before["file"], before.get("also", ())) or {"tables": []})["tables"])}
+            if file_id not in known:
+                write_json(os.path.join(folder, "info.json"), {**before, "also": [*before.get("also", []), file_id]})
+            layout, chart = self.layout(dashboard_id), line_alone if file_id == before["file"] else line
+
+            def check(report):
+                for lost in report.get("visuals_left_out", []):
+                    if lost["visual"] == chart:
+                        raise Problem(f"This chart can't be put on “{before['title']}”. {lost['why']}")
+
+            try:
+                settings = {k: v for k, v in layout["settings"].items() if k != "logo"}
+                return self._change(dashboard_id, _layout_text(settings, [*layout["charts"], chart], layout["filters"]), KEEP, check)
+            except Problem:
+                write_json(os.path.join(folder, "info.json"), before)
+                self._build(dashboard_id)
+                raise
+
     def save_dashboard(self, dashboard_id, layout, logo=None):
         """Keeps what was changed in the dashboard's editor."""
         return self._change(dashboard_id, str(layout)[:200_000], logo)[0]
 
-    def _change(self, dashboard_id, layout, logo, check=lambda report: None, run_id=None):
+    def _change(self, dashboard_id, layout, logo, check=None, run_id=None):
         """If the changed layout doesn't work, the old one stays."""
         with self.lock:
             folder = self._dashboard_folder(dashboard_id)
@@ -646,13 +782,14 @@ class Workspace:
                     self._store_logo(folder, logo)
                 write_file(os.path.join(folder, "layout.txt"), layout)
                 info, report = self._build(dashboard_id, run_id)
-                check(report)
+                if check:
+                    check(report)
                 return info, report
             except Problem:
                 self._store_logo(folder, None)
                 for name, content in before.items():
                     write_file(os.path.join(folder, name), content)
-                if check is _all_charts_or_none:
+                if check:
                     self._build(dashboard_id)  # the page may be the new one already
                 raise
 
@@ -700,7 +837,7 @@ def _layout_text(settings, charts, filters):
     lines = [one_line(chart, 300) for chart in charts if str(chart).strip()]
     for line in lines:
         # Such a line would be a setting or a comment instead. A logo, for example, would name a file.
-        if re.match(r"#|(title|color|logo|filters?)\s*:", line, re.IGNORECASE):
+        if re.match(r"#|(title|color|logo|filters?|with|link)\s*:", line, re.IGNORECASE):
             raise Problem(f"'{line}' isn't a chart.")
     if not lines:
         raise Problem("A dashboard needs at least one chart.")

@@ -40,13 +40,15 @@ options, the fields of the report, and how to present them.
 | validate | checking the data against rules |
 | compare | what changed between two files, or between two months or years |
 | anomalies | what doesn't fit: unknown customers, contradictions, sudden jumps, gaps |
-| dashboard | charts and key figures to click through, like in Power BI |
+| dashboard | charts, maps and key figures to click through, like in Power BI, from one file or several that belong together |
 
 - Every script prints one JSON report. If it contains "error", fix the command if that was
   the cause, otherwise pass the message on in plain words.
 - One sheet of a workbook is written `sales.xlsx::February`, in quotes if there are spaces.
 - After gather, the other commands use the combined file if you give them no file name.
 - A number that isn't in a report yet comes from calculate, even a difference or a share.
+- For a dashboard about files that belong together (orders and customers), use `--with`
+  instead of gather: every number is then counted in its own table.
 - Messy data first needs clean. Offer it before you analyze or build a dashboard.
 - If a report contains `needs`, install the package that "error" names with pip, and run the
   command again. If this environment can't install it, say what isn't possible because of that.
@@ -55,7 +57,8 @@ Mention these notes from a report whenever they appear, because they affect the 
 `malformed_rows_skipped` (lines that were left out), `sheet_note` (other sheets weren't
 read), `header_note` (the table doesn't start in the first row: say this first, the other
 results aren't usable), `encoding_note`, `separator_note`, `records_note`,
-`date_order_assumed`, `not_all_dates`, `limited_to` (rows are missing: totals are too low).
+`date_order_assumed`, `not_all_dates`, `limited_to` (rows are missing: totals are too low),
+`too_long_for_excel` (the result is a CSV file, because Excel couldn't show all of it).
 
 ## Handing over the result
 

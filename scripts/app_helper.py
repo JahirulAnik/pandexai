@@ -130,6 +130,24 @@ def _rows(job):
     return {"rows": rows_of(frame, int(job.get("first") or 0), 200)}
 
 
+def _chart(job):
+    """The answer as a chart. The page can change it, because it holds the whole answer."""
+    from dashboard import chart_page
+
+    frame, _columns = _answer(job)
+    page, line = chart_page(frame, job.get("chart"), job.get("color"))
+    return {"page": page, "chart": line}
+
+
+def _qualified(job):
+    """The line of a chart as another dashboard understands it, in which the answer is one of several tables."""
+    from visuals import parse_visual, prepare, visual_line
+
+    frame, _columns = _answer(job)
+    table, name = prepare(frame), job["name"]
+    return {"line": visual_line(parse_visual(job["chart"], *table), lambda column: f"{name}.{column}", f'number of rows in "{name}"')}
+
+
 def _column(job):
     from sql import column_facts
 
@@ -206,9 +224,29 @@ def _prepared_column(job):
     return column_facts(table[job["column"]], _kind(table[job["column"]]))
 
 
+def _linked(job):
+    from app_links import linked
+
+    return linked(job)
+
+
+def _store(job):
+    from clean import open_table
+    from saving import save_table
+
+    return save_table(job["connection"], job["secret"], job["schema"], job["table"], open_table(job["file"])[0], job["how"])
+
+
+def _watch(job):
+    from watch import watched
+
+    return watched(job["file"], job["what"], job["only"], job["per"], job["given"])
+
+
 JOBS = {
+    "linked": _linked, "watch": _watch, "store": _store,
     "prepare": _prepare, "prepared column": _prepared_column,
-    "look": _look, "fetch": _fetch, "tables": _tables, "columns": lambda job: _files().columns(job["table"]), "query": _query, "rows": _rows, "column": _column,
+    "look": _look, "fetch": _fetch, "tables": _tables, "columns": lambda job: _files().columns(job["table"]), "query": _query, "rows": _rows, "column": _column, "chart": _chart, "qualified": _qualified,
 }
 
 

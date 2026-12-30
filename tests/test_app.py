@@ -13,6 +13,7 @@ from urllib.parse import quote, urlencode
 import app_server
 import pandas as pd
 import pytest
+import startup
 from app_workspace import Problem, Workspace, command_line, safe_name
 from conftest import REAL_DATA_DIR, SCRIPTS_DIR
 
@@ -309,6 +310,21 @@ def test_other_web_pages_can_not_use_it(client):
     assert client("POST", "/api/example", {}, {**client.usual, "Origin": f"http://127.0.0.1:{client.app.port}"})[0] == 200
 
 
+def test_the_page_without_a_key_can_ask_for_a_window_with_one(client, monkeypatch):
+    opened = []
+    monkeypatch.setattr(app_server.webbrowser, "open", opened.append)
+    page = client("GET", "/", headers={})[1].decode()
+    assert "This page has no key" in page and client.app.key not in page and client("GET", "/closed.js", headers={})[0] == 200
+    own = {"X-Pandexai": "app"}
+    for headers in ({}, {**own, "Origin": "http://evil.example"}, {**own, "Host": "evil.example"}):
+        assert client("POST", "/open", {}, headers)[0] == 403
+    assert opened == []
+    status, answer, _response = client("POST", "/open", {}, own)
+    assert status == 200 and answer == {} and opened == [client.app.address]
+    assert client("POST", "/open", {}, own)[0] == 200 and len(opened) == 1  # pressed twice
+    assert client("POST", "/open", b"x" * 5000, own)[0] == 400
+
+
 def test_nothing_outside_the_folder_can_be_read_or_opened(client, tmp_path, monkeypatch):
     opened = []
     monkeypatch.setattr(app_server, "open_on_this_computer", lambda path, folder: opened.append((path, folder)))
@@ -486,3 +502,55 @@ def test_start_twice_and_stop(python_exe, tmp_path):
 def test_a_folder_that_does_not_exist(python_exe, tmp_path):
     proc = subprocess.run([python_exe, str(SCRIPTS_DIR / "app.py"), str(tmp_path / "x")], capture_output=True, text=True, timeout=60)
     assert proc.returncode == 1 and "There is no folder" in json.loads(proc.stdout)["error"]
+
+
+def test_it_can_keep_running_and_start_with_the_computer(client, tmp_path, monkeypatch):
+    place = tmp_path / "startup folder"
+    monkeypatch.setattr(startup, "_place", lambda: str(place))
+    assert client("GET", "/api/state")[1]["keeps_running"] is False
+    assert client("POST", "/api/running", {"on": True})[1] == {"on": True}
+    [entry] = place.iterdir()
+    content = entry.read_bytes()
+    if os.name == "nt":  # a shortcut is written in two alphabets
+        content = content + content.decode("utf-16-le", "ignore").encode() + content[1:].decode("utf-16-le", "ignore").encode()
+    assert b"--no-browser" in content and b"app.py" in content and client("GET", "/api/state")[1]["keeps_running"] is True
+    # Then it stays, also when nobody has looked at it for a long time.
+    monkeypatch.setattr(app_server, "IDLE_TICKS", 3)
+    ticks = []
+
+    def tick(seconds):
+        ticks.append(seconds)
+        if len(ticks) == 12:
+            os.remove(client.app.running_file)
+
+    monkeypatch.setattr(app_server.time, "sleep", tick)
+    monkeypatch.setattr(client.app, "stop", lambda: None)
+    client.app._watch()
+    assert len(ticks) == 14  # three quiet ones in a row end it
+    assert client("POST", "/api/running", {"on": False})[1] == {"on": False} and list(place.iterdir()) == []
+    monkeypatch.setattr(startup, "turn_on", lambda folder: (_ for _ in ()).throw(ValueError("This computer doesn't let programs add themselves.")))
+    assert "doesn't let programs" in client("POST", "/api/running", {"on": True})[1]["error"] and client.app.keeps_running is False
+
+
+def test_a_result_that_gets_too_long_for_excel_is_still_followed(workspace, tmp_path, monkeypatch):
+    import clean
+
+    def run_here(script, line, paths, run_id):
+        """The same command in this process, where the limit of Excel can be a small one."""
+        monkeypatch.chdir(tmp_path)
+        return json.loads(json.dumps(clean.main([*line, *paths]), default=str))
+
+    pd.DataFrame({"order_id": range(1, 41), "region": ["North", "South"] * 20, "amount": range(100, 140)}).to_csv(tmp_path / "orders.csv", index=False)
+    made = workspace.run("clean", ["orders.csv"])["report"]["cleaned_file"]
+    board = workspace.make_dashboard(made, "Orders")
+    execute = workspace.execute
+    monkeypatch.setattr(clean, "MAX_EXCEL_ROWS", 50)
+    monkeypatch.setattr(workspace, "execute", lambda script, *given: run_here(script, *given) if script == "clean" else execute(script, *given))
+    pd.DataFrame({"order_id": range(1, 61), "region": ["North", "South"] * 30, "amount": range(100, 160)}).to_csv(tmp_path / "orders.csv", index=False)
+    fresh = workspace.refresh_dashboard(board["id"])
+    assert fresh["file"] == "orders_cleaned_results/cleaned.csv" and fresh["rows"] == 60 and "problem" not in fresh
+    assert [f["id"] for f in workspace.files()] == ["orders.csv", "orders_cleaned_results/cleaned.csv"] and not (tmp_path / "orders_cleaned_results" / "cleaned.xlsx").exists()
+    assert workspace.reports()[0]["report"]["too_long_for_excel"] is True
+    # And back again, when there are fewer rows.
+    pd.DataFrame({"order_id": range(1, 31), "region": ["North", "South"] * 15, "amount": range(100, 130)}).to_csv(tmp_path / "orders.csv", index=False)
+    assert workspace.refresh_dashboard(board["id"])["file"] == "orders_cleaned_results/cleaned.xlsx"

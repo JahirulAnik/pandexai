@@ -34,11 +34,16 @@ Files that are already in the project don't need this. Every command reads CSV, 
      - --connection <name>: a database that was connected in the app before
      - --query "<SQL>": the answer to one question instead of a whole table. Only questions
        that begin with select or with are allowed.
-     - --limit <number>: at most this many rows (1,000,000 without it)
+     - --limit <number>: at most this many rows (1,000,000 without it, 20,000,000 at the
+       most). A big table is kept as a Parquet file then.
 2. The script prints a JSON report:
    - fetched_file: the new file in the project folder
    - row_count, column_count, columns
    - limited_to: the table was longer than the limit. Say so, because totals would be wrong.
+     For a dashboard of such a table, let the database add it up:
+     --query "select order_date, region, sum(amount) as amount, count(*) as rows from sales.orders
+     group by order_date, region". The column rows tells dashboards how many rows are behind
+     each sum.
    - files, columns_not_in_every_file: for a folder. A column that only some files have is
      blank in the others.
    - with --look: tables, each with its columns, row_count and first rows

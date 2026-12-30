@@ -1,7 +1,7 @@
 import json
 import os
 
-from clean import CommandLine, open_table, results_folder, run_command, write_workbook
+from clean import CommandLine, open_table, results_folder, run_command, write_result
 from discovery import BOOK_EXTENSIONS, discover_data_files, split_sheet
 from gatherer import display_names, gather_dataframes
 from loaders import sheets_with_data
@@ -88,8 +88,9 @@ def gather_files(paths, join_on=()):
 
     # Next to the first input file, not in the current working directory.
     output_folder = results_folder(split_sheet(paths[0])[0], "gathered")
-    output_path = os.path.join(output_folder, "gathered.xlsx")
-    write_workbook(output_path, result if isinstance(result, dict) else {"gathered": result})
+    output_path = write_result(output_folder, "gathered", result)
+    if output_path.endswith(".csv"):
+        report["too_long_for_excel"] = True
 
     report["file"] = ", ".join(paths)
     report["output_folder"] = output_folder

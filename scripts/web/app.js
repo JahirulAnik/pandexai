@@ -1,10 +1,10 @@
 "use strict";
-/* global explain, createChat, createSources, createWorksheets, createPrepare, BOOK, READABLE */
+/* global explain, createChat, createSources, createWorksheets, createPrepare, createLinks, createAlerts, createSharing, BOOK, READABLE */
 // The app's window. It shows what the server on this computer knows and asks it to do things.
 // Everything from files is added as text, never as HTML.
 (() => {
   const page = selector => document.querySelector(selector);
-  const app = { files: [], dashboards: [], settings: {}, team: { links: [] }, rules: [], ai: { kind: null, claude_models: [] }, sources: {}, connections: [], engines: {}, stamp: 0, folder: "", version: "" };
+  const app = { files: [], dashboards: [], settings: {}, team: { links: [], people: [] }, rules: [], stored: {}, ai: { kind: null, claude_models: [] }, sources: {}, connections: [], engines: {}, linked: {}, alerts: { ringing: 0, unread: 0 }, stamp: 0, folder: "", version: "" };
   const previews = new Map(), reports = new Map();
   let work = { file: null, tool: null, draft: null, trouble: null };
   let busy = null, shown = null;
@@ -31,6 +31,10 @@
     menu: "M3.500 6h13M3.500 10h13M3.500 14h13",
     prepare: "M4 5.500h1M8 5.500h8.250M4 10h1M8 10h8.250M4 14.500h1M8 14.500h4.500M14.750 12.250v4.500M12.500 14.500h4.500",
     sql: "M3.250 4.250h13.500v11.500H3.250zM6 7.750 8.250 10 6 12.250M10 12.250h4", run: "M6.500 4.500v11l9-5.500z",
+    alerts: "M5.250 13.500V9a4.750 4.750 0 0 1 9.500 0v4.500M3.750 13.500h12.500M8.250 16.250c.4.700 1 1 1.750 1s1.350-.300 1.750-1M10 4.250v-1.500",
+    ringing: "M5.750 13.750V9.500a4.250 4.250 0 0 1 8.500 0v4.250M4.250 13.750h11.500M8.250 16.250c.4.700 1 1 1.750 1s1.350-.300 1.750-1M10 5.250V3.500M2.750 7.500c.3-1.700 1.100-3 2.250-4M17.250 7.500c-.3-1.700-1.100-3-2.250-4",
+    mail: "M3 5h14v10.500H3zM3.500 5.500 10 11l6.500-5.500",
+    links: "M3 4.500h5.500v4H3zM11.500 11.500H17v4h-5.500zM3 6.500h5.500M11.500 13.500H17M8.500 7.500c3.500 0 -.5 5 3 5",
     web: "M10 2.750a7.250 7.250 0 1 0 0 14.500 7.250 7.250 0 0 0 0-14.500zM2.750 10h14.500M10 2.750c2.250 2 3.250 4.500 3.250 7.250S12.250 15.250 10 17.250C7.750 15.250 6.750 12.750 6.750 10S7.750 4.750 10 2.750z",
     cloud: "M6 15.250a3.500 3.500 0 0 1-.450-6.970 4.750 4.750 0 0 1 9.200-.750A3.880 3.880 0 0 1 14 15.250z", paste: "M7.250 4.250H4.750v13h10.500v-13h-2.500M7.250 2.750h5.500v3h-5.500zM7.500 9.250h5M7.500 12.250h5",
     database: "M3.750 5.250c0-1.400 2.800-2.500 6.250-2.500s6.250 1.100 6.250 2.500S13.450 7.750 10 7.750s-6.250-1.100-6.250-2.500zM3.750 5.250v9.500c0 1.400 2.800 2.500 6.250 2.500s6.250-1.100 6.250-2.500v-9.500M3.750 10c0 1.400 2.800 2.500 6.250 2.500s6.250-1.100 6.250-2.500",
@@ -144,6 +148,7 @@
     if (!file) return split(id)[0].replace(/^(.+)_(cleaned|gathered|prepared)_results\/.*$/, (_all, name, step) => `${name}, ${STEP_NAMES[step]}`);
     return (file.steps.length ? `${file.name}, ${steps(file)}` : file.name) + (sheet && sheet !== "*" ? `, ${sheet}` : "");
   }
+  const allOf = names => names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0] ?? "";
   const capital = text => text.charAt(0).toUpperCase() + text.slice(1);
   const stem = name => name.replace(/\.[^.]+$/, "");
   const nice = id => capital((fileOf(id)?.steps.length ? fileOf(id).name : stem(label(id))).replace(/[_-]+/g, " ").trim());
@@ -229,7 +234,7 @@
       h("section", {}, h("h2", {}, "Files", h("button", { type: "button", class: "add", "aria-label": "Add data", "aria-current": current("add"), title: "Add data", onclick: () => go("add") }, icon("plus"))),
         files.length ? files : h("p", { class: "empty" }, "Your lists and tables appear here.")),
       h("section", {}, h("h2", {}, "Dashboards"), app.dashboards.length ? app.dashboards.map(d => entry("dashboard", d.id, "dashboard", d.title, d.shared && app.team.on ? h("span", { class: "meta live", title: "Your team can open it" }, "Shared") : null)) : h("p", { class: "empty" }, "Pick a file and choose “Dashboard”.")),
-      h("section", { class: "rest" }, entry("sql", undefined, "sql", "SQL"), entry("reports", undefined, "reports", "Reports"), entry("team", undefined, "team", "Team", app.team.on ? h("span", { class: "meta live" }, "On") : null), entry("settings", undefined, "settings", "Settings")));
+      h("section", { class: "rest" }, entry("links", undefined, "links", "Linked tables"), entry("alerts", undefined, "alerts", "Alerts", app.alerts.ringing ? h("span", { class: "meta count", title: "So many are ringing" }, String(app.alerts.ringing)) : null), entry("sql", undefined, "sql", "SQL"), entry("reports", undefined, "reports", "Reports"), entry("team", undefined, "team", "Team", app.team.on ? h("span", { class: "meta live" }, "On") : null), entry("settings", undefined, "settings", "Settings")));
     page(".side").scrollTop = scrollTop;
   }
 
@@ -246,13 +251,14 @@
     validate: { sign: "check", name: "Check", what: "Test the data against your own rules", doing: "Checking", group: true, form: checkForm },
     anomalies: { sign: "problems", name: "Find problems", what: "Find what doesn't fit, like unknown customers", doing: "Searching", form: problemForm },
     dashboard: { sign: "dashboard", name: "Dashboard", what: "Make charts your team can click through", doing: "Drawing", group: true, form: dashboardForm },
+    store: { sign: "database", name: "Put it in a database", what: "Keep this table in Snowflake or another database, for other programs too", doing: "Writing", form: storeForm },
   };
 
   async function drawFile(id) {
     const file = fileOf(id);
     if (!file) return go("home");
     if (work.file !== id) work = { file: id, tool: null, draft: null, trouble: null };
-    const meta = h("p", {}, `${size(file.size)}, changed ${when(file.changed)}`), from = sources.origin(split(id)[0]), sheet = h("section", { class: "sheet", "aria-label": "The first rows" }, skeleton());
+    const meta = h("p", {}, `${size(file.size)}, changed ${when(file.changed)}`), from = [sources.origin(split(id)[0]), sources.stored(split(id)[0])], sheet = h("section", { class: "sheet", "aria-label": "The first rows" }, skeleton());
     page("main").replaceChildren(h("div", { class: "view" },
       h("header", { class: "head" }, h("div", {}, h("h1", {}, label(split(id)[0])), meta),
         h("div", { class: "actions" }, button("Open", () => openFile(file.id), "quiet", "window"), button("Show in folder", () => openFile(file.id, true), "quiet", "folder"), file.steps.length ? null : button("Remove", () => removeFile(file.id), "quiet", "bin"))),
@@ -348,6 +354,7 @@
 
   async function start(tool, files, given) {
     if (busy) return tell("Another file is being worked on. Wait until it is done, or stop it there.");
+    if (given.how === "replace" && !await ask(`Replace ${given.table} in ${given.place}?`, "If there is a table with this name, everything in it is deleted there. This can't be undone.", [[true, "Replace it", "main"], [null, "Cancel", "quiet"]])) return;
     const from = shown, run = crypto.randomUUID();
     busy = { tool, files, run, started: Date.now() };
     work.trouble = null;
@@ -355,6 +362,13 @@
     drawTools();
     try {
       if (tool === "validate") { app.rules = (await call("/api/rules", { rules: given.rules })).rules; }
+      if (tool === "store") {
+        const { stored, report } = await call("/api/store", { file: files[0], ...given, run });
+        busy = null;
+        app.stored = stored;
+        if (shown === from) { work.tool = null; draw(); }
+        return tell(`${report.table} is in ${given.place} now, ${given.how === "add" ? `with ${amount(report.rows, "row")} more` : amount(report.rows, "row")}.${report.rights_are_lost ? " Its columns are different now, so whoever may read it has to be allowed there again." : ""}`);
+      }
       const result = tool === "dashboard" ? await call("/api/dashboard", { file: files[0], title: given.title, run }) : await call("/api/run", { command: tool, files, options: given, run });
       busy = null;
       const target = tool === "dashboard" ? ["dashboard", result.id] : ["report", result.id];
@@ -424,6 +438,28 @@
         one && draft.choose ? h("div", { class: "form" }, field(`In ${label(work.file)}`, select("", mine.map(c => [c.name, c.name]), draft.left, left => change({ left, right: theirs.find(c => c.name === left)?.name ?? draft.right }))), field(`In ${label(one)}`, select("", theirs.map(c => [c.name, c.name]), draft.right, right => change({ right })))) : null,
       ],
       read: () => ({ on: one && draft.choose && draft.left && draft.right ? [draft.left === draft.right ? draft.left : `${draft.left}=${draft.right}`] : [] }),
+    };
+  }
+
+  // The only place where something is written to a database, so what happens there is said beforehand.
+  function storeForm() {
+    const draft = work.draft, places = app.connections.filter(c => c.engine !== "odbc"), file = fileOf(work.file), sheet = split(work.file)[1];
+    if (!places.length) return { about: "Other programs find the table there, and colleagues can work with it.", ready: false, button: "Connect a database first", files: () => [], read: () => ({}), fields: button("Connect a database", () => go("add"), "", "plus") };
+    draft.connection ??= places[0].id;
+    draft.table ??= [stem(file.name), sheet].filter(Boolean).join(" ").replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_+|_+$/g, "").toLowerCase();
+    const chosen = places.find(c => c.id === draft.connection), { engine } = chosen, own = draft.schema ?? (engine === "snowflake" && chosen.database ? `${chosen.database}.PUBLIC` : "");
+    const typed = (key, value, more) => h("input", { type: "text", spellcheck: "false", autocomplete: "off", maxlength: 200, value, oninput: event => { draft[key] = event.target.value; page(".panel .main").disabled = !draft.table.trim(); }, ...more });
+    return {
+      about: "Other programs find the table there, and colleagues can work with it.", ready: Boolean(draft.table.trim()), button: `Write it to ${chosen.name}`, files: () => [work.file],
+      fields: [
+        field("Which database", select("", places.map(c => [c.id, `${c.name}, ${app.engines[c.engine].name}`]), draft.connection, connection => change({ connection, schema: null }))),
+        field("Name of the table", typed("table", draft.table), engine === "snowflake" ? "Snowflake writes names in capitals." : null),
+        engine === "mysql" ? null : field(engine === "snowflake" ? "Database and schema" : "Schema", typed("schema", own, { placeholder: { snowflake: "SALES.PUBLIC", sqlserver: "dbo" }[engine] ?? "public" })),
+        field("If there is one already", select("", [["new", "Leave it alone and tell me"], ["replace", "Put this one in its place"], ["add", "Add these rows to it"]], draft.how ?? "new", how => change({ how })),
+          { replace: "Everything that is in it now is deleted.", add: "The columns need the same names there." }[draft.how]),
+        draft.how === "add" ? null : h("label", { class: "pick" }, h("input", { type: "checkbox", checked: Boolean(draft.follow), onchange: event => change({ follow: event.target.checked }) }), h("span", {}, "Write it again when this file changes", h("small", {}, "The table there is then always replaced by the newest version."))),
+      ],
+      read: () => ({ connection: chosen.id, place: chosen.name, table: draft.table.trim(), schema: own.trim(), how: draft.how ?? "new", follow: Boolean(draft.follow) && draft.how !== "add" }),
     };
   }
 
@@ -536,9 +572,11 @@
   function dashboardForm() {
     const draft = work.draft, { company, color, logo } = app.settings, look = [color && "color", logo && "logo"].filter(Boolean).join(" and ");
     draft.title ??= nice(work.file);
+    const others = app.linked[work.file] ?? app.linked[`${split(work.file)[0]}`] ?? [];
     return {
       about: "PandexAI picks charts that suit your data. Afterwards you can change every one of them with “Edit dashboard”.", button: "Make the dashboard", files: () => [work.file], ready: Boolean(draft.title.trim()),
       fields: [field("Title", h("input", { type: "text", maxlength: 80, value: draft.title, oninput: event => { draft.title = event.target.value; page(".panel .main").disabled = !draft.title.trim(); } })),
+        others.length ? h("p", { class: "hint" }, `It can use ${allOf(others)} too, because they are linked. `, link("Look at the links", () => go("links"))) : null,
         h("p", { class: "hint" }, look ? `It gets the ${look} of ${company || "your company"}. ` : "Set your company's color and logo once, and every new dashboard uses them. ", link(look ? "Change" : "Open settings", () => go("settings")))],
       read: () => ({ title: draft.title }),
     };
@@ -604,7 +642,7 @@
       box.disabled = true;
       words.textContent = box.checked ? "Getting it ready" : "Taking it back";
       try { Object.assign(info, await call("/api/dashboard/share", { id: info.id, shared: box.checked })); await refresh(); }
-      finally { box.disabled = false; box.checked = info.shared; words.textContent = info.shared ? "Shared with the team" : "Share with the team"; if (shown === "team|" && !words.isConnected) drawTeam(); }
+      finally { box.disabled = false; box.checked = info.shared; words.textContent = info.shared ? "Shared with the team" : "Share with the team"; if (shown === "team|" && !words.isConnected) team.draw(); }
       done();
     }) });
     return h("label", { class: "switch" }, box, words);
@@ -625,7 +663,7 @@
     const frame = h("iframe", { title: info.title, sandbox: "allow-scripts allow-modals allow-downloads", allow: "clipboard-write" }), meta = h("p", { role: "status" }, "Getting the newest numbers"), notes = h("div", {});
     const share = sharing(info, () => { if (info.shared && !app.team.on) tell("Your team can open it as soon as sharing is on.", "Turn it on", () => go("team")); });
     const actions = h("div", { class: "actions" }), edit = on => actions.replaceChildren(...(on ? [button("Cancel", () => { edit(false); show(info); }, "quiet"), button("Save changes", () => toFrame({ pandexai: "save" }), "main")] : [
-        share, button("Edit", () => { edit(true); toFrame({ pandexai: "edit" }); }, "quiet", "edit"), button("Print", () => toFrame({ pandexai: "print" }), "quiet", "print"),
+        share, button("Edit", () => { edit(true); toFrame({ pandexai: "edit" }); }, "quiet", "edit"), button("Alert", () => go("alerts", `new|${id}`), "quiet", "alerts"), button("Print", () => toFrame({ pandexai: "print" }), "quiet", "print"),
         button("Open in a tab", () => open(`/dashboard/${id}`, "_blank", "noopener"), "quiet", "window"), button("Remove", attempt(async () => { const { undo } = await call("/api/dashboard/remove", { id }); await refresh(); go("home"); tell(`${info.title} is removed.`, "Undo", attempt(async () => { await call("/api/undo", { undo }); await refresh(); go("dashboard", id); })); }), "quiet", "bin")]));
     edit(false);
     page("main").replaceChildren(h("div", { class: "board" }, h("header", { class: "head" }, h("div", {}, h("h1", {}, info.title), meta), actions), notes, frame));
@@ -633,14 +671,13 @@
       info = Object.assign(info, { problem: undefined }, fresh);
       page(".board h1").textContent = info.title;
       document.title = `${info.title}, PandexAI`;
-      meta.textContent = `Numbers from ${when(info.built)}, ${label(info.file)}`;
+      meta.textContent = `Numbers from ${when(info.built)}, ${label(info.file)}${info.model ? ` with ${allOf(info.model.tables.map(t => t.name))}` : ""}`;
       notes.replaceChildren(...[
         info.problem ? noteBox({ tone: "warn", text: `The numbers could not be updated. ${info.problem}` }) : null,
         info.left_out?.length ? noteBox({ tone: "warn", text: `${amount(info.left_out.length, "chart")} can't be shown, because the file has no such column any more: ${info.left_out.join("; ")}` }) : null].filter(Boolean));
       frame.src = `/dashboard/${id}?${info.built}`;
     };
     drawDashboard.message = attempt(async data => {
-      if (data.pandexai === "ready") greet();
       if (data.pandexai !== "save") return;
       meta.textContent = "Saving your changes";
       try { show(await call("/api/dashboard/save", { id, layout: data.text, logo: data.logo })); } catch (e) { meta.textContent = "Not saved yet"; throw e; }
@@ -651,46 +688,14 @@
     const fresh = await call("/api/dashboard/refresh", { id });
     if (shown === `dashboard|${id}`) show(fresh);
   }
-  addEventListener("message", event => { if (event.source === page("iframe")?.contentWindow && event.data?.pandexai) drawDashboard.message(event.data); });
+  addEventListener("message", event => {
+    if (event.source !== page("iframe")?.contentWindow || !event.data?.pandexai) return;
+    if (event.data.pandexai === "ready") greet();
+    if (shown.startsWith("dashboard|")) drawDashboard.message(event.data);
+    if (shown.startsWith("sql|")) worksheets.message(event.data);
+  });
 
-  // ---------------------------------------------------------------- team and settings
-
-  function suggestPassword() {
-    const words = "amber anchor apple bamboo basil birch cedar cherry clover copper coral falcon fern ginger harbor hazel island ivory jasmine kettle lantern lemon maple meadow olive orchid pebble pepper quartz raven river saffron silver spruce sunset thunder tulip velvet walnut willow".split(" ");
-    const [a, b, c] = crypto.getRandomValues(new Uint32Array(3));
-    return `${words[a % words.length]}-${words[b % words.length]}-${1000 + c % 9000}`;
-  }
-
-  function drawTeam() {
-    const { team } = app, draft = drawTeam.draft ??= { password: null, open: false, trouble: null };
-    const save = async message => {
-      try { Object.assign(app.team, await call("/api/team", message)); draft.trouble = null; draft.open = false; } catch (e) { if (!(e instanceof Refused)) throw e; draft.trouble = e.message; }
-      drawSide(); drawTeam();
-    };
-    const passwordForm = (text, extra) => {
-      draft.password ??= suggestPassword();
-      return h("form", { class: "field-form", onsubmit: event => { event.preventDefault(); save({ password: draft.password, ...extra }); } },
-        h("div", { class: "rowed" }, field("Password for your team", h("input", { type: "text", autocomplete: "off", spellcheck: "false", value: draft.password, oninput: event => { draft.password = event.target.value; } })), h("button", { class: "button main" }, text)));
-    };
-    const state = team.on ? [
-      h("h2", {}, "Your team can open the shared dashboards"), h("p", {}, "Send this address and the password to your colleagues. It works in the network of your office, and at home with a VPN."),
-      h("div", { class: "address" }, h("strong", {}, team.links[0]), button("Copy", async () => { await navigator.clipboard.writeText(team.links[0]); tell("The address is copied."); }, "", "copy")),
-      team.links[1] ? h("p", {}, `If that one doesn't open: ${team.links[1]}`) : null,
-      draft.shown ? h("p", {}, "The password is ", h("strong", {}, draft.shown), ". It isn't shown again after you close PandexAI.") : null,
-      draft.open ? passwordForm("Save", {}) : null, draft.trouble && trouble(draft.trouble),
-      h("div", { class: "rowed" }, draft.open ? null : button("Change the password", () => { draft.open = true; draft.password = null; drawTeam(); }), button("Stop sharing", () => save({ on: false }))),
-    ] : [
-      h("h2", {}, "Let your team open dashboards from their own computers"), h("p", {}, "They get one address and one password. They can filter and click through everything you share, but they can't change it, and they never see your files."),
-      team.has_password && !draft.open ? h("div", { class: "rowed" }, button("Start sharing", () => save({ on: true }), "main"), button("Choose a new password", () => { draft.open = true; draft.password = null; drawTeam(); })) : passwordForm("Start sharing", { on: true }),
-      (draft.trouble || team.problem) && trouble(draft.trouble || team.problem),
-    ];
-    const point = (sign, text) => h("li", {}, icon(sign), h("span", {}, text));
-    page("main").replaceChildren(h("div", { class: "view" }, h("header", { class: "head" }, h("div", {}, h("h1", {}, "Team"))), h("div", { class: "column" }, h("section", { class: "field-deep" }, state),
-      h("section", { class: "group" }, h("h2", {}, "Which dashboards"), app.dashboards.length ? h("ul", { class: "rows" }, app.dashboards.map(d => h("li", {}, h("div", {}, h("b", {}, d.title), h("p", {}, label(d.file))), sharing(d))))
-        : h("p", {}, "You have no dashboards yet. Pick a file and choose “Dashboard”.")),
-      h("section", { class: "group" }, h("h2", {}, "Good to know"), h("ul", { class: "points" }, point("refresh", "When a file changes, its dashboards show the new numbers by themselves."), point("window", "This computer has to be on, with PandexAI open, when somebody wants to look."),
-        point("lock", "Colleagues only receive the columns that the charts use. Anyone with the password can read those."), point("info", "The first time, Windows may ask whether PandexAI may use the network. Allow it for private networks."))))));
-  }
+  // ---------------------------------------------------------------- settings
 
   function drawSettings() {
     const { settings } = app, save = attempt(async changes => { app.settings = await call("/api/settings", changes); tell("Saved. New dashboards use it."); drawSettings(); });
@@ -705,8 +710,14 @@
         h("div", { class: "form" }, h("div", {}, button(app.ai.kind ? "Change" : "Choose an AI", chat.setUp, "", "ask")))),
       h("section", { class: "group" }, h("h2", {}, "This app"), h("div", { class: "form" },
         field("Light or dark", select("", [["", "Like the computer"], ["light", "Light"], ["dark", "Dark"]], theme, value => { setTheme(value); })),
+        h("div", { class: "setting" }, h("div", {}, h("b", {}, "Keep PandexAI running"), h("p", { class: "hint" }, "It goes on fetching data, watching your alerts and sharing after you close this page, as long as the computer is awake, and starts by itself together with it.")),
+          h("label", { class: "switch" }, h("input", { type: "checkbox", role: "switch", checked: app.keeps_running, "aria-label": "Keep PandexAI running", onchange: attempt(async event => {
+            const box = event.target;
+            box.disabled = true;
+            try { app.keeps_running = (await call("/api/running", { on: box.checked })).on; tell(app.keeps_running ? "PandexAI stays on, also after the computer was started again." : "PandexAI closes again some time after its last page."); } finally { drawSettings(); }
+          }) }))),
         h("div", { class: "field" }, h("span", {}, "Your folder"), h("p", { class: "hint" }, app.folder), h("div", {}, button("Open the folder", () => openFile(""), "", "folder"))),
-        h("div", { class: "field" }, h("span", {}, `PandexAI ${app.version}`), h("p", { class: "hint" }, app.team.on ? "Closing it also stops sharing until you open it again." : "It closes by itself some time after you close this page."), h("div", {}, button("Close PandexAI", async () => { await call("/api/close", {}); closed(); }))))))));
+        h("div", { class: "field" }, h("span", {}, `PandexAI ${app.version}`), h("p", { class: "hint" }, app.team.on ? "Closing it also stops sharing until you open it again." : app.keeps_running ? "Closing it also stops fetching and your alerts until you open it again." : "It closes by itself some time after you close this page."), h("div", {}, button("Close PandexAI", async () => { await call("/api/close", {}); closed(); }))))))));
   }
 
   function setTheme(value) {
@@ -750,13 +761,13 @@
       const first = app.files.find(f => !f.steps.length) || app.files[0];
       if (first) return location.replace(`#file=${encodeURIComponent(first.id)}`);
     }
-    const views = { home: drawStart, add: sources.draw, sql: worksheets.draw, prepare: prepare.draw, file: drawFile, report: drawReport, reports: drawReports, dashboard: drawDashboard, team: drawTeam, settings: drawSettings };
+    const views = { home: drawStart, add: sources.draw, sql: worksheets.draw, prepare: prepare.draw, links: links.draw, alerts: alerts.draw, file: drawFile, report: drawReport, reports: drawReports, dashboard: drawDashboard, team: team.draw, settings: drawSettings };
     const isNew = shown !== `${name}|${value}`;
     prepare.close();
     shown = `${name}|${value}`;
-    if (name !== "team") drawTeam.draft = null;
+    if (name !== "team") team.leave();
     drawSide();
-    const titles = { add: () => "Add data", sql: () => "SQL", prepare: () => `Prepare ${label(value)}`, file: () => label(value), report: () => "Report", reports: () => "Reports", team: () => "Team", settings: () => "Settings", dashboard: () => app.dashboards.find(d => d.id === value)?.title };
+    const titles = { add: () => "Add data", sql: () => "SQL", links: () => "Linked tables", alerts: () => "Alerts", prepare: () => `Prepare ${label(value)}`, file: () => label(value), report: () => "Report", reports: () => "Reports", team: () => "Team", settings: () => "Settings", dashboard: () => app.dashboards.find(d => d.id === value)?.title };
     document.title = [titles[name]?.(), "PandexAI"].filter(Boolean).join(", ");
     attempt(async () => (views[name] || drawStart)(value))();
     chat.moved();
@@ -767,11 +778,14 @@
     h, icon, button, link, field, select, call, attempt, tell, trouble, go, app, refresh, chooseFiles, when, amount, number, label, shown: () => shown,
     redraw: () => { if (shown?.startsWith("file|")) draw(); }, openQuestion: (query, on) => worksheets.open(query, on),
   });
-  const worksheets = createWorksheets({ h, icon, button, link, select, call, attempt, tell, trouble, choose: ask, go, app, refresh, when, amount, number, shown: () => shown });
+  const worksheets = createWorksheets({ h, icon, button, link, select, call, attempt, tell, trouble, choose: ask, go, app, refresh, when, amount, number, toFrame, field, shown: () => shown });
   const prepare = createPrepare({ h, icon, button, link, field, select, call, attempt, tell, trouble, choose: ask, go, app, refresh, amount, number, label, preview, conditions: CONDITIONS, shown: () => shown });
+  const links = createLinks({ h, icon, button, link, select, call, attempt, tell, trouble, go, refresh, amount, number, label, shown: () => shown });
+  const alerts = createAlerts({ h, icon, button, link, field, select, call, attempt, tell, trouble, go, app, refresh, when, amount, label, preview, conditions: CONDITIONS, shown: () => shown });
+  const team = createSharing({ h, icon, button, link, field, select, call, attempt, tell, trouble, choose: ask, go, app, refresh, when, amount, label, sharing, shown: () => shown });
   const chat = createChat({
     h, icon, button, link, field, call, attempt, tell, trouble, go, where, label, app, refresh, columnsOf, known: reports, openQuestion: query => worksheets.open(query),
-    tools: { ...TOOLS, prepare: { ...TOOLS.prepare, doing: "Preparing" }, sql: { sign: "sql", name: "SQL", doing: "Asking" }, fetch: { sign: "refresh", name: "Fetched again", doing: "Fetching" } },
+    tools: { ...TOOLS, prepare: { ...TOOLS.prepare, doing: "Preparing" }, sql: { sign: "sql", name: "SQL", doing: "Asking" }, fetch: { sign: "refresh", name: "Fetched again", doing: "Fetching" }, alerts: { sign: "alerts", name: "Alert", doing: "Setting the alert" } },
     describe: entry => explain(entry, navigator.language), changed: () => { drawSide(); drawTools(); },
   });
 
@@ -782,7 +796,9 @@
   setInterval(attempt(async () => {
     const { stamp } = await call("/api/ping", {});
     if (stamp === app.stamp) return;
+    const { unread } = app.alerts;
     await refresh();
+    if (app.alerts.unread > unread) alerts.ring();
     if (where().name === "file" && !work.tool && !busy) draw();
   }), 60000);
 

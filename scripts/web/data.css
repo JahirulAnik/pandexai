@@ -35,6 +35,7 @@
 .found button[aria-pressed="true"] { background: var(--press); }
 .found button[aria-pressed="true"] b { font-weight: 600; }
 .found .hint { padding: 6px 10px; }
+.fits { display: grid; gap: 6px; max-height: 190px; padding: 10px 12px; overflow: auto; border: 1px solid var(--line); border-radius: 9px; background: var(--desk); }
 @media (hover: hover) { .found button:hover { background: var(--band); } }
 
 /* Where a file is from, above its rows. */

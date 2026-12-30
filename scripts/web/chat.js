@@ -208,6 +208,7 @@ function createChat({ h, icon, button, link, field, call, attempt, tell, trouble
       const title = step.query ? step.made ? `SQL: ${label(step.made)}` : "A question in SQL" : `${tool.name}: ${files}`;
       return h("button", { type: "button", class: "step", title: step.query || null, onclick: () => step.made ? reveal("file", step.made) : openQuestion(step.query) }, line(title, step.about), icon("next"));
     }
+    if (step.alert) return h("button", { type: "button", class: "step", onclick: () => reveal("alerts", null) }, line(step.title, step.about), icon("next"));
     if (!told) return h("div", { class: "step quiet" }, line(`${tool.name}: ${step.title || files}`));
     return h("button", { type: "button", class: "step", onclick: () => reveal("report", step.report) }, line(`${told.step}: ${files}`, told.headline), icon("next"));
   }

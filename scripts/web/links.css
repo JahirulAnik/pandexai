@@ -1,0 +1,58 @@
+/* Linked tables: sheets of paper on a dark desk, with threads from hole to hole. */
+.canvas { position: relative; min-height: 420px; max-height: calc(100dvh - 136px); border-radius: 18px; background: var(--side); scrollbar-color: var(--on-side-2) transparent; }
+.canvas .area { position: relative; min-width: 100%; }
+.canvas svg { position: absolute; inset: 0; overflow: visible; }
+.canvas .loose { position: absolute; left: 28px; color: var(--on-side-2); font-size: 13px; font-weight: 500; }
+.thread { cursor: pointer; }
+.thread path, .pulled { fill: none; stroke: var(--on-side-2); stroke-width: 2; stroke-linecap: round; }
+.thread .wide { stroke: transparent; stroke-width: 18; }
+.thread .knot { fill: var(--on-side-2); stroke: var(--side); stroke-width: 1.5; }
+.thread.torn .line { stroke-dasharray: 5 6; }
+.thread.chosen .line, .pulled { stroke: oklch(0.76 0.15 47); }
+.thread.chosen .knot { fill: oklch(0.76 0.15 47); }
+@media (hover: hover) { .thread:not(.chosen):hover .line { stroke: var(--on-side); } }
+/* The threads run below the sheets, and are tied in their holes. */
+.canvas svg { pointer-events: none; }
+.canvas svg:not(.above) .thread { pointer-events: auto; }
+.canvas .above { z-index: 1; }
+
+.slip { position: absolute; width: 190px; padding: 0 24px 10px; border-radius: 6px; background: var(--paper); box-shadow: 0 14px 30px -16px oklch(0.1 0.03 195 / 0.8); }
+.slip::before, .slip::after { content: ""; position: absolute; inset-block: 0; width: 24px; pointer-events: none; background: radial-gradient(circle at 12px 14.5px, var(--side) 4.2px, transparent 4.8px) 0 0 / 24px 29px; }
+.slip::before { left: 0; border-right: 1px dashed var(--line); }
+.slip::after { right: 0; border-left: 1px dashed var(--line); }
+.slip header { display: grid; align-content: center; height: 58px; padding: 0 8px; }
+.slip header b { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.slip header small { color: var(--ink-3); font-size: 13px; }
+.slip header select { width: calc(100% + 10px); min-height: 24px; margin-left: -5px; padding: 0 4px; border-color: transparent; border-radius: 6px; background: none; color: var(--ink-2); font-size: 13px; }
+.slip header select:hover { border-color: var(--control); }
+.slip .column { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; height: 29px; padding: 0 8px; border: 0; border-radius: 0; background: none; text-align: left; cursor: grab; touch-action: pan-x pan-y; }
+.slip .column:nth-of-type(6n + 1), .slip .column:nth-of-type(6n + 2), .slip .column:nth-of-type(6n + 3) { background: var(--band); }
+.slip .column span { overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.slip .column small { color: var(--ink-3); font-size: 12.5px; }
+.slip .column.linked span { font-weight: 600; }
+.slip .column:focus-visible { z-index: 1; outline-offset: -1px; }
+.slip .column[aria-pressed="true"], .slip .column.over { background: var(--accent); color: var(--on-accent); }
+.slip .column[aria-pressed="true"] small, .slip .column.over small { color: inherit; }
+@media (hover: hover) { .slip .column:not([aria-pressed="true"], .over):hover { background: var(--press); } }
+.slip .more { width: 100%; height: 29px; padding: 0 8px; border: 0; background: none; color: var(--ink-3); font-size: 13px; text-align: left; cursor: pointer; }
+.slip .more:hover { color: var(--ink); }
+.pulling, .pulling * { cursor: grabbing !important; user-select: none; }
+
+.links-side { gap: 14px; }
+.links-side > .hint { padding-inline: 12px; }
+.panel.plain { gap: 6px; padding-inline: 12px; background: none; box-shadow: none; }
+.panel.plain h2 { padding-inline: 8px; }
+.pairing { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; }
+.pairing b { font-weight: 600; overflow-wrap: anywhere; }
+.pairing .icon { width: 15px; height: 15px; color: var(--ink-3); }
+.pairs { display: grid; }
+.pairs li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+.panel:not(.plain) .pairs li { padding: 11px 0; }
+.panel:not(.plain) .pairs li + li { border-top: 1px solid var(--line); }
+.pairs small { display: block; margin-top: 1px; color: var(--ink-2); font-size: 13.5px; }
+.pairs small.bad { color: var(--bad); }
+.pairs li > button:not(.button) { grid-column: 1 / -1; padding: 7px 8px 8px; border: 0; border-radius: 9px; background: none; text-align: left; cursor: pointer; }
+.pairs li > button[aria-pressed="true"] { background: var(--press); }
+@media (hover: hover) { .pairs li > button:not(.button):hover { background: var(--press); } }
+.pairs .button { min-height: 34px; padding: 4px 13px; }
+@container page (max-width: 908px) { .canvas { max-height: 70dvh; } .canvas + .tools { order: -1; } }

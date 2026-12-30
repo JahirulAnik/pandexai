@@ -13,6 +13,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "claude"
 SKILL = "skills/pandexai"
+# Only the app uses these. It has its own window and server, which make no sense inside a chat.
+ONLY_FOR_THE_APP = ("app", "lockbox", "locked_page", "messenger", "saving", "startup", "watch")
+AS_THEY_ARE = (".png", ".gz")
+
 
 def plugin_files():
     """{path inside the plugin: content}"""
@@ -25,13 +29,12 @@ def plugin_files():
         "LICENSE": (ROOT / "LICENSE").read_bytes(),
         f"{SKILL}/SKILL.md": (SOURCE / "SKILL.md").read_bytes(),
     }
-    for folder in ("commands", "scripts"):
+    for folder in ("commands", "scripts", "scripts/maps"):
         for path in sorted((ROOT / folder).iterdir()):
-            # The app has its own window and server, which make no sense inside a chat.
-            if path.is_file() and not path.name.startswith("app"):
+            if path.is_file() and not path.name.startswith(ONLY_FOR_THE_APP):
                 files[f"{SKILL}/{folder}/{path.name}"] = path.read_bytes()
     # Windows line endings would only make the same version look different on another computer.
-    return {name: data if name.endswith(".png") else data.replace(b"\r\n", b"\n") for name, data in files.items()}
+    return {name: data if name.endswith(AS_THEY_ARE) else data.replace(b"\r\n", b"\n") for name, data in files.items()}
 
 
 def build(output):

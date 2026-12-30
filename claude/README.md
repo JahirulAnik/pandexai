@@ -36,3 +36,8 @@ from https://github.com/jahirulanik/pandexai instead: it does the same work with
 
 A dashboard is one HTML file. Everyone who has it can read the data inside, so ask for a
 "locked" one before you share it: it holds only the columns the charts need.
+
+## Credits
+
+The maps are made from Natural Earth (public domain), and the names and positions of towns from
+GeoNames (https://www.geonames.org, CC BY 4.0).

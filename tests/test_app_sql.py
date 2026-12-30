@@ -122,3 +122,44 @@ def test_asking_a_database(sql, monkeypatch):
     saved = sql.save({"query": "select id from shop.orders;", "name": "ids", "on": on, "every": 60})["id"]
     assert sql.sources.public()[saved]["every"] == 60 and sql.sources.refresh(saved)["row_count"] == 3
     assert SECRET not in json.dumps(sql.all())
+
+
+# ---------------------------------------------------------------- answers as charts
+
+
+def test_an_answer_becomes_a_chart(sql):
+    sql.run({"sheet": "a", "query": "select region, sum(amount) as sales from orders group by all order by all"})
+    made = sql.chart({"sheet": "a"})
+    page = sql.chart_page(made["id"]).decode()
+    assert made["chart"] == "total sales by region" and '"bare":true' in page and "North" in page
+    assert sql.chart({"sheet": "a", "chart": "Best regions: total sales by region as donut"})["chart"].endswith("as donut")
+    with pytest.raises(Problem, match="can't be shown as line"):
+        sql.chart({"sheet": "a", "chart": "total sales by region as line"})
+    with pytest.raises(Problem, match="isn't here any more"):
+        sql.chart_page("0" * 16)
+    sql.run({"sheet": "b", "query": "select * from orders where region = 'nowhere'"})
+    with pytest.raises(Problem, match="nothing to draw"):
+        sql.chart({"sheet": "b"})
+
+
+def test_a_chart_goes_onto_a_dashboard(sql):
+    space = sql.workspace
+    query = "select region, count(*) as orders, max(amount) as amount from orders group by all"
+    sql.run({"sheet": "a", "query": query})
+    chart = sql.chart({"sheet": "a", "chart": "total orders by region"})["chart"]
+    first = sql.put_on_dashboard({"sheet": "a", "query": query, "chart": chart, "name": "Orders per region", "dashboard": None})["dashboard"]
+    assert space.dashboard(first)["title"] == "Orders per region" and space.layout(first)["charts"] == ["total orders by region"]
+    # On another dashboard it is one more table, and its columns are called by its name.
+    other = space.build_dashboard("orders.csv", "Shop", charts=["total amount by region"])[0]["id"]
+    sql.put_on_dashboard({"sheet": "a", "query": query, "chart": "Highest: highest amount by region top 3", "name": "Orders per region", "dashboard": other})
+    info = space.dashboard(other)
+    assert info["also"] == ["Orders per region.csv"] and info["left_out"] == []
+    assert space.layout(other)["charts"] == ["total amount by region", 'Highest: highest "Orders per region.amount" by "Orders per region.region" top 3 as bars']
+    facts = space.dashboard_facts(other)["visuals"]
+    assert facts[0]["highest"][0]["value"] > facts[1]["highest"][0]["value"]
+    # Another question needs another name, unless it may take the place of the old one.
+    message = {"sheet": "a", "query": query + " having count(*) > 0", "chart": chart, "name": "Orders per region", "dashboard": first}
+    assert sql.put_on_dashboard(message) == {"id": "Orders per region.csv", "exists": True}
+    # A second chart of the same numbers needs no second table.
+    sql.put_on_dashboard({"sheet": "a", "query": query, "chart": "total orders by region as donut", "name": "Orders per region", "dashboard": first})
+    assert "also" not in space.dashboard(first) and len(space.layout(first)["charts"]) == 2

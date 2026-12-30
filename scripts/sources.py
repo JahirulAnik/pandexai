@@ -23,10 +23,12 @@ from readers import find_records, flatten, html_tables, read_xml
 
 # Where data can come from besides a file that is already there: an address on the web, a folder that
 # gets new files, and databases. Whatever it is, it becomes a file, so that everything else works with
-# it as usual. Nothing is ever written to a source.
+# it as usual. Nothing in this file ever writes to a source.
 
 MAX_DOWNLOAD = 1_000_000_000
-MAX_ROWS = 1_000_000
+MAX_ROWS = 1_000_000  # unless somebody wants more
+MOST_ROWS = 20_000_000
+BIG = 300_000  # from here on a table is kept as a Parquet file, which is smaller and much quicker to read
 PATIENCE = 60
 SAMPLE_ROWS = 20
 # Showing the first rows of every sheet is only quick for a small workbook.
@@ -271,14 +273,15 @@ def read_folder(source):
 # ---------------------------------------------------------------- databases
 
 
-def connect(connection, secret):
-    """Opens a connection that can only read, as far as the database knows such a thing."""
+def connect(connection, secret, writing=False):
+    """Opens a connection that can only read, as far as the database knows such a thing. Only saving.py
+    asks for one that can write."""
     engine = connection.get("engine")
     if engine not in ENGINES:
         raise ValueError(f"PandexAI doesn't know the database '{engine}'. It knows: {', '.join(ENGINES)}.")
     driver = need(ENGINES[engine]["package"])
     try:
-        return CONNECT[engine](driver, connection, secret)
+        return CONNECT[engine](driver, {**connection, "writing": writing}, secret)
     except Exception as e:  # every driver has its own kinds of errors
         raise ValueError(_refused(engine, connection, str(e))) from e
 
@@ -287,14 +290,14 @@ def _postgresql(driver, c, secret):
     opened = driver.connect(
         host=c.get("host"), port=int(c.get("port") or 5432), dbname=c.get("database"), user=c.get("user"), password=secret or None, connect_timeout=15,
         application_name="PandexAI")
-    opened.read_only = True
+    opened.read_only = not c.get("writing")
     return opened
 
 
 def _mysql(driver, c, secret):
     return driver.connect(
         host=c.get("host"), port=int(c.get("port") or 3306), user=c.get("user"), password=secret or "", database=c.get("database") or None, charset="utf8mb4",
-        connect_timeout=15, init_command="SET SESSION TRANSACTION READ ONLY", cursorclass=driver.cursors.SSCursor)
+        connect_timeout=15, **({} if c.get("writing") else {"init_command": "SET SESSION TRANSACTION READ ONLY", "cursorclass": driver.cursors.SSCursor}))
 
 
 def _in_braces(value):
@@ -307,7 +310,7 @@ def _sqlserver(driver, c, secret):
     server = c.get("host") if "\\" in str(c.get("host")) else f"{c.get('host')},{int(c.get('port') or 1433)}"
     return driver.connect(
         f"Server={_in_braces(server)};Database={_in_braces(c.get('database') or 'master')};{who};Encrypt=yes;"
-        f"TrustServerCertificate={'yes' if c.get('trust') else 'no'};ApplicationIntent=ReadOnly")
+        f"TrustServerCertificate={'yes' if c.get('trust') else 'no'};ApplicationIntent={'ReadWrite' if c.get('writing') else 'ReadOnly'}")
 
 
 def _snowflake(driver, c, secret):
@@ -376,7 +379,7 @@ def _refused(engine, c, text):
 
 
 def list_tables(opened, engine, c):
-    """[{"schema", "name", "is_view"}] of everything that can be read."""
+    """[{"schema", "name", "is_view", "size"}] of everything that can be read."""
     if engine == "odbc":
         rows = [(r.table_schem or r.table_cat or "", r.table_name, r.table_type) for r in opened.cursor().tables()]
         return [_table(schema, name, "VIEW" in kind) for schema, name, kind in rows if kind in ("TABLE", "VIEW")]
@@ -388,16 +391,39 @@ def list_tables(opened, engine, c):
             cursor.execute(f"show {kind} {where}")
             names = [d[0].lower() for d in cursor.description]
             rows = [dict(zip(names, row)) for row in cursor.fetchall()]
-            found += [_table(f"{r['database_name']}.{r['schema_name']}", r["name"], kind == "views") for r in rows if r["schema_name"] != "INFORMATION_SCHEMA"]
+            found += [_table(f"{r['database_name']}.{r['schema_name']}", r["name"], kind == "views", r.get("rows")) for r in rows if r["schema_name"] != "INFORMATION_SCHEMA"]
         return sorted(found, key=lambda t: (t["schema"], t["name"]))
     cursor.execute(
         "select TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE from INFORMATION_SCHEMA.TABLES where TABLE_SCHEMA not in "
         "('information_schema', 'INFORMATION_SCHEMA', 'pg_catalog', 'mysql', 'performance_schema', 'sys') order by 1, 2")
-    return [_table(*(v.decode() if isinstance(v, bytes) else v for v in row[:2]), "VIEW" in str(row[2])) for row in cursor.fetchall()]
+    tables = [_table(*(v.decode() if isinstance(v, bytes) else v for v in row[:2]), "VIEW" in str(row[2])) for row in cursor.fetchall()]
+    sizes = _sizes(opened, engine)
+    return [{**t, "size": sizes[t["schema"], t["name"]]} if (t["schema"], t["name"]) in sizes else t for t in tables]
 
 
-def _table(schema, name, is_view):
-    return {"schema": schema, "name": name, "is_view": bool(is_view)}
+SIZES = {
+    "postgresql": "select n.nspname, c.relname, c.reltuples from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind in ('r', 'p', 'm') and c.reltuples > 0",
+    "mysql": "select TABLE_SCHEMA, TABLE_NAME, TABLE_ROWS from INFORMATION_SCHEMA.TABLES where TABLE_ROWS > 0",
+    "sqlserver": "select schema_name(t.schema_id), t.name, sum(p.rows) from sys.tables t join sys.partitions p on p.object_id = t.object_id and p.index_id in (0, 1) group by t.schema_id, t.name",
+}
+
+
+def _sizes(opened, engine):
+    """About how many rows each table has, as the database remembers it. Counting them could take minutes."""
+    if engine not in SIZES:
+        return {}
+    cursor = opened.cursor()
+    try:
+        cursor.execute(SIZES[engine])
+        return {tuple(v.decode() if isinstance(v, bytes) else v for v in row[:2]): int(row[2]) for row in cursor.fetchall()}
+    except Exception:  # noqa: BLE001 - it is only nice to know, and some users may not ask for it
+        opened.rollback()
+        return {}
+
+
+def _table(schema, name, is_view, size=None):
+    """size is about how many rows it has."""
+    return {"schema": schema, "name": name, "is_view": bool(is_view), **({"size": int(size)} if size else {})}
 
 
 def quoted(engine, name):
@@ -411,6 +437,36 @@ def table_query(engine, schema, name, limit):
     if engine == "sqlserver":
         return f"select top ({limit + 1}) * from {where}"
     return f"select * from {where}" + ("" if engine == "odbc" else f" limit {limit + 1}")
+
+
+DAY_OF = {
+    "postgresql": {"day": "cast({0} as date)", "week": "cast(date_trunc('week', cast({0} as timestamp)) as date)", "month": "cast(date_trunc('month', cast({0} as timestamp)) as date)"},
+    "mysql": {"day": "date({0})", "week": "date_sub(date({0}), interval weekday({0}) day)", "month": "cast(date_format({0}, '%Y-%m-01') as date)"},
+    "sqlserver": {"day": "cast({0} as date)", "week": "dateadd(day, -(datediff(day, '19000101', {0}) % 7), cast({0} as date))", "month": "datefromparts(year({0}), month({0}), 1)"},
+    "snowflake": {"day": "to_date({0})", "week": "date_trunc('week', to_date({0}))", "month": "date_trunc('month', to_date({0}))"},
+}
+ROWS = "rows"  # so many rows of the table there are in one row of the sums. Charts go by this name (visuals.py)
+
+
+def sums_query(engine, schema, name, sums, limit):
+    """Lets the database add up a table that is too big to fetch: one row for each day (or week, or month) and
+    each combination of the chosen columns, with the sum of every amount and the number of rows."""
+    if engine not in DAY_OF:
+        raise ValueError("This kind of database can't be asked for sums. Write a query instead.")
+    date, unit = sums.get("date"), sums.get("unit") or "day"
+    groups = [c for c in sums.get("groups") or [] if c != date]
+    amounts = [c for c in sums.get("amounts") or [] if c != date and c not in groups]
+    if unit not in DAY_OF[engine]:
+        raise ValueError("Add up by day, week or month.")
+    if not date and not groups:
+        raise ValueError("Choose a date or a column to add up by.")
+    q = lambda column: quoted(engine, column)  # noqa: E731
+    by = [*([(DAY_OF[engine][unit].format(q(date)), q(date))] if date else []), *((q(c), q(c)) for c in groups)]
+    where = ".".join(quoted(engine, part) for part in [*(schema.split(".") if engine == "snowflake" else [schema] if schema else []), name])
+    rows = "number of rows" if ROWS in [str(c).lower() for c in (date, *groups, *amounts)] else ROWS
+    what = [f"{what} as {called}" for what, called in by] + [f"sum({q(c)}) as {q(c)}" for c in amounts] + [f"count(*) as {q(rows)}"]
+    top = f"top ({limit + 1}) " if engine == "sqlserver" else ""
+    return f"select {top}{', '.join(what)} from {where} group by {', '.join(what for what, _called in by)}" + ("" if engine == "sqlserver" else f" limit {limit + 1}")
 
 
 def only_reading(sql, also=()):
@@ -452,31 +508,69 @@ def column_names(cursor):
 
 
 def write_rows(cursor, path, limit):
-    """Returns (number of rows, number of columns, whether there would have been more)."""
-    names, count = column_names(cursor), 0
+    """Returns (number of rows, number of columns, whether there would have been more, what is in them)."""
+    names, count, kinds, is_cut = column_names(cursor), 0, [set() for _ in cursor.description], False
     with open(path, "w", encoding="utf-8", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(names)
-        while rows := cursor.fetchmany(5000):
-            for row in rows:
-                if count == limit:
-                    return count, len(names), True
-                writer.writerow([plain(v) for v in row])
-                count += 1
-    return count, len(names), False
+        while not is_cut and (rows := cursor.fetchmany(5000)):
+            is_cut = count + len(rows) > limit
+            rows = rows[:limit - count]
+            for seen, values in zip(kinds, zip(*rows)):
+                seen.update(map(type, values))
+            writer.writerows([plain(v) for v in row] for row in rows)
+            count += len(rows)
+    return count, len(names), is_cut, list(zip(names, map(_type_for, kinds)))
+
+
+def _type_for(kinds):
+    """The type of a column in a Parquet file, going by all of its values."""
+    kinds = kinds - {type(None)}
+    if not kinds:
+        return "VARCHAR"
+    if kinds == {bool}:
+        return "BOOLEAN"
+    if kinds == {int}:
+        return "HUGEINT"
+    if kinds <= {int, float, decimal.Decimal}:
+        return "DOUBLE"
+    if kinds == {datetime.date}:
+        return "DATE"
+    return "TIMESTAMP" if kinds <= {datetime.date, datetime.datetime} else "VARCHAR"
+
+
+def _as_parquet(path, columns):
+    """The same rows as a Parquet file. The types are the ones of the database, so 007 stays 007."""
+    connection, made = need("duckdb").connect(), f"{path[:-4]}.parquet"
+    said = lambda text: "'" + text.replace("'", "''") + "'"  # noqa: E731
+    types = ", ".join(f"{said(name)}: {said('BIGINT' if kind == 'HUGEINT' else kind)}" for name, kind in columns)
+    try:
+        connection.execute(f"copy (select * from read_csv({said(path)}, header=true, delim=',', quote='\"', escape='\"', auto_detect=false, null_padding=false, columns={{{types}}})) to {said(made)} (format parquet, compression zstd)")
+    finally:
+        connection.close()
+    os.remove(path)
+    return made
 
 
 def read_database(source, connection, secret, path):
-    """Writes a table, or the answer to a query, into a CSV file."""
-    limit = int(source.get("limit") or MAX_ROWS)
-    count, width, is_cut = run_query(source, connection, secret, limit, lambda cursor: write_rows(cursor, path, limit))
-    return {"row_count": count, "column_count": width, **({"limited_to": limit} if is_cut else {})}
+    """Writes a table, or the answer to a query, into a CSV file, or into a Parquet file if it is big or
+    was one before."""
+    limit = min(int(source.get("limit") or MAX_ROWS), MOST_ROWS)
+    if limit > MAX_ROWS or source.get("as") == "parquet":
+        need("duckdb")  # before the work, and not after it
+    count, width, is_cut, columns = run_query(source, connection, secret, limit, lambda cursor: write_rows(cursor, path, limit))
+    if source.get("as") == "parquet" or limit > MAX_ROWS and count > BIG:
+        path = _as_parquet(path, columns)
+    return {"path": path, "row_count": count, "column_count": width, **({"limited_to": limit} if is_cut else {})}
 
 
 def run_query(source, connection, secret, limit, use):
     """Asks for a table, or the answer to a query, and lets use(cursor) take the rows."""
     engine = connection["engine"]
-    sql = only_reading(source["query"]) if source.get("query") else table_query(engine, source.get("schema") or "", source["table"], limit)
+    if source.get("sums"):
+        sql = sums_query(engine, source.get("schema") or "", source["table"], source["sums"], limit)
+    else:
+        sql = only_reading(source["query"]) if source.get("query") else table_query(engine, source.get("schema") or "", source["table"], limit)
 
     def work(opened):
         # Without a name PostgreSQL would send everything at once.
@@ -497,8 +591,16 @@ def run_query(source, connection, secret, limit, use):
 
 
 def _first_rows(cursor):
-    rows = [[None if v is None else float(v) if isinstance(v, decimal.Decimal) else plain(v) for v in row] for row in cursor.fetchmany(SAMPLE_ROWS)]
-    return {"columns": column_names(cursor), "rows": json_safe(rows)}
+    found = cursor.fetchmany(SAMPLE_ROWS)
+    rows = [[None if v is None else float(v) if isinstance(v, decimal.Decimal) else plain(v) for v in row] for row in found]
+    return {"columns": column_names(cursor), "kinds": [_kind(row[i] for row in found) for i in range(len(cursor.description))], "rows": json_safe(rows)}
+
+
+def _kind(values):
+    kinds = {type(v) for v in values if v is not None}
+    if kinds and kinds <= {int, float, decimal.Decimal}:
+        return "number"
+    return "date" if kinds and all(issubclass(k, datetime.date) for k in kinds) else "text"
 
 
 # ---------------------------------------------------------------- one door for all of them
@@ -529,7 +631,7 @@ def fetch(source, stem, connection=None, secret=None):
     a report with the "path"."""
     if source["kind"] == "database":
         path = f"{stem}.csv"
-        return {"path": path, **read_database(source, connection, secret, path)}
+        return read_database(source, connection, secret, path)
     with tempfile.TemporaryDirectory() as folder:
         found = read_folder(source) if source["kind"] == "folder" else read_web(source, folder)
         if "data" in found:

@@ -12,6 +12,7 @@ EXTRAS = {
     # what is imported: (what pip installs, what it is for)
     "anthropic": ("anthropic>=2,<3", "Talking to Claude"),
     "duckdb": ("duckdb>=1.1", "Working with SQL and Parquet files"),
+    "cryptography.hazmat.primitives.ciphers.aead": ("cryptography>=42", "Locking dashboards that go online"),
     "python_calamine": ("python-calamine>=0.2", "Reading old Excel files (.xls) and binary ones (.xlsb)"),
     "psycopg": ("psycopg[binary]>=3.1", "Reading from PostgreSQL"),
     "pymysql": ("PyMySQL>=1.1", "Reading from MySQL and MariaDB"),

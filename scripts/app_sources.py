@@ -102,7 +102,7 @@ class Sources:
         made |= {f: {"kind": "prepared", "from": r["files"], "steps": len(r["options"]["steps"]), "fetched": r["made"][0] / 1e9} for f, r in self.workspace.prepared().items()}
         return made | {
             file_id: {"from": _where(e["source"], names), "kind": e["source"]["kind"], "fetched": e["fetched"], "every": e.get("every", 0), "problem": e.get("problem"),
-                      "address": e["source"].get("address"), "query": e["source"].get("query"), "limited_to": e.get("limited_to")}
+                      "address": e["source"].get("address"), "query": e["source"].get("query"), "sums": bool(e["source"].get("sums")), "limited_to": e.get("limited_to")}
             for file_id, e in self._known().items() if os.path.exists(os.path.join(self.workspace.folder, file_id))
         }
 
@@ -167,7 +167,8 @@ class Sources:
         if entry is None:
             raise Problem("This file doesn't come from a source that can be asked again.")
         try:
-            report = self._bring(entry["source"], run_id)
+            source = {**entry["source"], **({"as": "parquet"} if entry["source"]["kind"] == "database" and file_id.endswith(".parquet") else {})}
+            report = self._bring(source, run_id)
             if os.path.splitext(report["path"])[1] != os.path.splitext(file_id)[1]:
                 os.remove(report["path"])
                 raise Problem("There is a different kind of file at this source now. Add it again.")
@@ -266,7 +267,7 @@ def _rows_of(text):
 def _read_source(given):
     """Only what belongs to a source, whatever else the page sends."""
     kind = given.get("kind")
-    fields = {"web": ("address", "table"), "folder": ("path", "files"), "database": ("connection", "schema", "table", "query", "limit")}.get(kind)
+    fields = {"web": ("address", "table"), "folder": ("path", "files"), "database": ("connection", "schema", "table", "query", "limit", "sums")}.get(kind)
     if fields is None:
         raise Problem("Choose where the data is.")
     source = {"kind": kind, **{f: given[f] for f in fields if given.get(f) not in (None, "")}}
@@ -276,6 +277,8 @@ def _read_source(given):
         raise Problem("Choose the folder first.")
     if kind == "database" and not source.get("connection"):
         raise Problem("Connect the database first.")
+    if sums := source.get("sums"):
+        source["sums"] = {"date": sums.get("date") or None, "unit": sums.get("unit") or "day", **{k: [str(c) for c in sums.get(k) or []] for k in ("groups", "amounts")}}
     return source
 
 
@@ -295,7 +298,7 @@ def _where(source, connections):
     if source["kind"] == "folder":
         return source["path"]
     name = connections.get(source["connection"], "a database that isn't connected any more")
-    return f"{source['table']} in {name}" if source.get("table") else f"a query on {name}"
+    return f"{'the sums of ' if source.get('sums') else ''}{source['table']} in {name}" if source.get("table") else f"a query on {name}"
 
 
 def choose_folder():

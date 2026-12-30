@@ -33,7 +33,7 @@ function questionAt(text, at) {
   return found;
 }
 
-function createWorksheets({ h, icon, button, link, select, call, attempt, tell, trouble, choose, go, app, refresh, when, amount, number, shown }) {
+function createWorksheets({ h, icon, button, link, select, call, attempt, tell, trouble, choose, go, app, refresh, when, amount, number, toFrame, field, shown }) {
   const page = selector => document.querySelector(selector);
   const LINE = 22;
   let store = null, tables = null, about = null, sheet = null, view = "tables", search = "";
@@ -42,7 +42,7 @@ function createWorksheets({ h, icon, button, link, select, call, attempt, tell, 
 
   const isShown = () => shown()?.startsWith("sql|") && page(".bench");
   const answer = () => answers.get(sheet?.id) ?? null;
-  const set = changes => answers.set(sheet.id, { ...answer(), ...changes });
+  const set = (changes, of = sheet) => answers.set(of.id, { ...answers.get(of.id), ...changes });
 
   // ---------------------------------------------------------------- the page
 
@@ -276,8 +276,51 @@ function createWorksheets({ h, icon, button, link, select, call, attempt, tell, 
       const inside = /^Line (\d+): /.exec(now.trouble), text = inside && now.line > 1 ? now.trouble.replace(inside[0], `Line ${Number(inside[1]) + now.line - 1}: `) : now.trouble;
       return box.replaceChildren(trouble(text));
     }
-    box.replaceChildren(h("div", { class: `results${now.facts ? " with-facts" : ""}` }, h("section", { class: "sheet", "aria-label": "The answer" }, ...paper(now)), now.facts ? factsPanel(now) : null));
+    const tab = (name, text, sign) => h("button", { type: "button", "aria-pressed": String((now.view ?? "table") === name), onclick: () => { set({ view: name }); drawOutcome(); } }, icon(sign), text);
+    const top = h("div", { class: "views" }, h("div", { class: "switcher", role: "group", "aria-label": "Show the answer as" }, tab("table", "Table", "sheet"), tab("chart", "Chart", "analyze")), h("span", { class: "gap" }));
+    if (now.view === "chart") return box.replaceChildren(top, ...chartOf(now, top));
+    box.replaceChildren(top, h("div", { class: `results${now.facts ? " with-facts" : ""}` }, h("section", { class: "sheet", "aria-label": "The answer" }, ...paper(now)), now.facts ? factsPanel(now) : null));
   }
+
+  // ---------------------------------------------------------------- the answer as a chart
+
+  function chartOf(now, top) {
+    if (!now.row_count) return [h("p", { class: "hint" }, "There is nothing to draw, because the answer has no rows.")];
+    const mine = sheet;
+    if (!now.chart) {
+      call("/api/sql/chart", { sheet: mine.id, on: mine.on }).then(chart => { set({ chart }, mine); if (sheet === mine && isShown()) drawOutcome(); }, e => { set({ view: "table" }, mine); if (sheet === mine && isShown()) drawOutcome(); if (e.message) tell(e.message); });
+      return [h("p", { class: "hint", role: "status" }, "Drawing the answer")];
+    }
+    top.append(button("Change the chart", () => toFrame({ pandexai: "edit" }), "quiet", "edit"), button("Put it on a dashboard", () => pin(now), "", "dashboard"));
+    return [now.pinning ? pinForm(now) : null, h("iframe", { class: "drawn", title: "The answer as a chart", sandbox: "allow-scripts allow-modals allow-downloads", src: `/chart/${now.chart.id}` })].filter(Boolean);
+  }
+
+  const pin = () => { set({ pinning: true }); drawOutcome(); page(".pinning select")?.focus(); };
+
+  function pinForm(now) {
+    const which = select("", [["", "A new dashboard"], ...app.dashboards.map(d => [d.id, d.title])], "", () => {}), name = h("input", { type: "text", maxlength: 80, value: /^Worksheet \d+$/.test(sheet.name) ? "Answer" : sheet.name });
+    const add = attempt(async event => {
+      event.preventDefault();
+      const send = replace => call("/api/sql/dashboard", { sheet: sheet.id, on: sheet.on, query: now.query, chart: now.chart.chart, name: name.value, dashboard: which.value || null, replace });
+      const adding = page(".pinning .main");
+      adding.disabled = true;
+      try {
+        let result = await send(false);
+        if (result.exists) {
+          if (!await choose(`${result.id} is already here`, "It holds the answer to another question. If you replace it, everything that uses it shows the new one.", [[true, "Replace it", "main"], [null, "Cancel", "quiet"]])) return;
+          result = await send(true);
+        }
+        set({ pinning: false });
+        await refresh();
+        go("dashboard", result.dashboard);
+      } finally { adding.disabled = false; }
+    });
+    return h("form", { class: "panel pinning", onsubmit: add }, field("Which dashboard", which), field("Name for these numbers", name, "The answer is kept as a file with this name. It is made again when your files change."),
+      h("div", { class: "ways" }, h("button", { class: "button main" }, "Add the chart"), button("Cancel", () => { set({ pinning: false }); drawOutcome(); })));
+  }
+
+  // The page of the chart says when it was changed there.
+  function message(data) { if (data.pandexai === "chart" && answer()?.chart) set({ chart: { ...answer().chart, chart: data.text } }); }
 
   function paper({ columns: heads, rows, row_count: count, seconds, notes, limited_to: limit, sorted, facts, query }) {
     const right = heads.map(c => c.kind === "number");
@@ -372,5 +415,5 @@ function createWorksheets({ h, icon, button, link, select, call, attempt, tell, 
     return h("div", { class: "hello" }, h("h2", {}, "Try one of these"), h("div", { class: "tries" }, list.map(([title, query]) => h("button", { type: "button", onclick: () => ask(query) }, h("b", {}, title), h("code", {}, query)))));
   }
 
-  return { draw, open: attempt(async (query, on = null) => { const made = await call("/api/sql/sheet", { query, on }); if (store) store.worksheets.push(made); go("sql", made.id); }) };
+  return { draw, message, open: attempt(async (query, on = null) => { const made = await call("/api/sql/sheet", { query, on }); if (store) store.worksheets.push(made); go("sql", made.id); }) };
 }

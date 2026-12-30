@@ -32,8 +32,9 @@ def is_data_file(name, extensions=DATA_EXTENSIONS):
     return os.path.splitext(name)[1].lower() in extensions
 
 
-# Results that are data again, and can be used as the next input: {step: its file}.
-REUSABLE = {"cleaned": "cleaned.xlsx", "gathered": "gathered.xlsx", "prepared": "prepared.xlsx"}
+# Results that are data again, and can be used as the next input. Each one is an Excel file, or a CSV
+# file if it has more rows than Excel can hold.
+REUSABLE = ("cleaned", "gathered", "prepared")
 
 
 def discover_results(directory):
@@ -45,9 +46,10 @@ def discover_results(directory):
         with os.scandir(os.path.join(directory, parent)) as entries:
             folders = sorted(entry.name for entry in entries if entry.is_dir() and entry.name.endswith("_results"))
         for folder in folders:
-            for step, result in REUSABLE.items():
-                place = f"{parent}/{folder}" if parent else folder
-                if folder.endswith(f"_{step}_results") and os.path.isfile(os.path.join(directory, place, result)):
+            place = f"{parent}/{folder}" if parent else folder
+            for step in REUSABLE:
+                result = next((n for n in (f"{step}.xlsx", f"{step}.csv") if os.path.isfile(os.path.join(directory, place, n))), None)
+                if result and folder.endswith(f"_{step}_results"):
                     name = re.sub(rf"_({'|'.join(REUSABLE)})_results$", "", place.split("/")[0])
                     found.append((f"{place}/{result}", name, [*steps, step]))
                     if len(steps) < 3:

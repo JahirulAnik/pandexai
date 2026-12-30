@@ -1,5 +1,6 @@
 """Formulas, comparisons with last year, running totals and the newer kinds of charts: again the page's
 own numbers next to what pandas says about the same rows."""
+import io
 import re
 
 import pandas as pd
@@ -16,9 +17,12 @@ from visuals import (
     parse_visual,
     prepare,
     read_visuals,
+    suggest_chart,
+    suggest_dashboard,
     this_year,
     tidy_facts,
     visual_facts,
+    visual_line,
 )
 
 SALES = pd.DataFrame({
@@ -242,3 +246,52 @@ def test_a_dashboard_with_pages(tmp_path):
     assert tidy_facts({"a": [103979.70999999999, 1, None, "x"], "b": 0.33628858937960104}) == {"a": [103979.71, 1, None, "x"], "b": 0.336288589380}
     table, dates = prepare(SHOP)
     assert read_visuals(["page: A", "total amount", "total nope"], table, dates)[1:] == (["A"], [("total nope", "'nope' doesn't start with a column. The columns are: order_id, Order Date, region, amount, unit price, shipping.")])
+
+
+ANSWERS = [
+    ("region,sales\nNorth,5\nSouth,7\n", "total sales by region"),
+    ("month,revenue\n2025-01-01,5\n2025-02-01,7\n2025-03-01,9\n", "total revenue by month"),
+    ("month,product,revenue\n2025-01-01,A,5\n2025-01-01,B,7\n2025-02-01,A,9\n2025-02-01,B,1\n", "total revenue by month and product"),
+    ("customer_id,average_price\nC1,5.5\nC2,7.25\nC3,1.5\n", "average average_price by customer_id"),
+    ("total\n1204\n", "total total"),
+    ("region\nNorth\nSouth\n", "number of rows by region"),
+    ("city,region,sales\nA,North,1\nB,North,2\nC,South,3\nD,South,4\n", "total sales by city"),
+]
+
+
+@pytest.mark.parametrize("text, wanted", ANSWERS)
+def test_a_chart_for_the_answer_to_a_question(text, wanted):
+    table, dates = prepare(pd.read_csv(io.StringIO(text)))
+    assert suggest_chart(table, dates) == wanted
+    parse_visual(wanted, table, dates)
+
+
+def test_a_chart_can_be_written_down_again():
+    table, dates = prepare(SALES)
+    lines = [
+        "total sales", "Margin: (total sales - total cost) / total sales in %", "average sales by region top 5", "total sales by month and region as area", "total sales by region as donut wide",
+        "total sales by quarter running within the year vs last year", "total sales by month smoothed over 3", "total sales by month as columns goal 5000 in €", "table of total sales, number of rows by region vs last year",
+        "scatter of total sales, total cost by region", "spread of sales", "total sales vs total cost by month", "total sales vs total cost", "total sales by year vs last year as growth", "number of different region by month of day", "text: Only a note.",
+    ]
+    for line in lines:
+        visual = parse_visual(line, table, dates)
+        again = parse_visual(visual_line(visual), table, dates)
+        assert {**again, "text": ""} == {**visual, "text": ""}, (line, visual_line(visual))
+
+
+def test_charts_of_sums_say_the_same_as_charts_of_all_rows():
+    """A big table is added up in its database (sums_query in sources.py). The suggested charts have to know that
+    a row stands for several."""
+    orders = SALES.assign(price=[3.5 + i % 7 for i in range(len(SALES))])
+    day = next(c for c in prepare(orders)[1])
+    sums = orders.groupby([day, "region"], as_index=False).agg(sales=("sales", "sum"), cost=("cost", "sum"), price=("price", "sum"), rows=("price", "size"))
+    values = []
+    for table in (orders, sums):
+        table, dates = prepare(table)
+        lines = suggest_dashboard(table, dates)[0]
+        visuals, _pages, problems = read_visuals(lines, table, dates)
+        assert not problems
+        values.append({line.partition(":")[0].lower() if ":" in line else line: visual_facts(v, table, dates).get("value") for line, v in zip(lines, visuals) if v["type"] == "card"})
+    assert "Number of rows: total rows" in lines and not any("average" in line.partition(":")[2] or line.startswith("average") for line in lines)
+    whole, added = values
+    assert len(added) >= 4 and all(close(added[name], whole[name]) for name in added if name in whole) and {"number of rows", "total sales", "average sales"} <= set(added) & set(whole)

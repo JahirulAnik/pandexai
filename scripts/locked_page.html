@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<title>{{TITLE}}</title>
+<link rel="icon" href="data:image/svg+xml;base64,{{ICON}}">
+<style>
+{{STYLE}}
+</style>
+</head>
+<body class="alone">
+<main class="card">
+  <img src="data:image/svg+xml;base64,{{ICON}}" alt="" width="56" height="56">
+  <h1>{{TITLE}}</h1>
+  <p>Enter the password to unlock the dashboards. Everything happens on your own device.</p>
+  <form>
+    <div class="field">
+      <label for="password">Password</label>
+      <input type="password" id="password" name="password" autocomplete="current-password" required autofocus aria-describedby="problem">
+      <p class="problem" id="problem" role="alert"></p>
+    </div>
+    <button class="button main">Open the dashboards</button>
+  </form>
+</main>
+<script type="application/json" id="box">{{BOX}}</script>
+<script>
+{{SCRIPT}}
+</script>
+</body>
+</html>

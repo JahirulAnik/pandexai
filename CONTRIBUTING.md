@@ -31,7 +31,8 @@ scripts/
   readers.py               the less common kinds of files, tables on web pages, records inside JSON documents
   extras.py                packages that only some people need, and how to get them
   storage.py               writing small files safely, and keeping keys and passwords
-  sources.py               the web, folders and databases. Every database is only read
+  sources.py               the web, folders and databases. Here every database is only read
+  saving.py                the only place that writes into a database, in one step at the very end
   fetch.py                 CLI entry: gets data from one of them and keeps it as a file
   cleaner.py               pure-pandas transforms + clean_dataframe() orchestrator, date and ID helpers
   clean.py                 CLI entry: clean_file(path) -> writes <name>_cleaned_results/*.xlsx, prints JSON.
@@ -55,27 +56,39 @@ scripts/
   anomaly_finder.py        broken references, contradictions, extreme values, spikes and gaps
   anomalies.py             CLI entry: find_anomalies(paths) -> writes <first>_anomalies_results/anomalies.xlsx
   visuals.py               reads "total amount by month", suggests visuals, packs the data for the page
+  model.py                 several linked tables as one: which columns belong together, and every number
+                           counted in the rows of its own table
+  places.py, maps/         finds countries, states and towns, and draws them. The data is made by tools/build_maps.py
   dashboard.py             CLI entry: dashboard_file(path) -> writes <name>_dashboard_results/dashboard.html
   dashboard_page.*         the page itself: HTML, CSS and plain JavaScript without libraries. The first half of
                            the script only calculates, and runs in Node.js for the tests
   app.py                   starts, finds and closes the app of a folder. "--serve" is the part that keeps running
   app_server.py            the app's own server, for one browser on this computer: the key, the addresses, the actions
-  app_team.py              the server for colleagues: a password, the shared dashboards, and nothing else
+  app_team.py              the server for colleagues: who may come in, which rows they see, the shared
+                           dashboards, and nothing else
+  app_online.py            the ways from outside of the network: locked files, and the tunnel
+  lockbox.py, locked_page.*  a dashboard as a file that only opens with its password
+  startup.py               lets the app start together with the computer
   app_http.py              what both servers have in common (headers, limits, the rules for pages)
   app_workspace.py         the folder as the app sees it: files, runs, reports, dashboards, keeping them up to date.
                            Runs the scripts above, each in a process of its own
   app_helper.py            a process that stays there between two jobs, with files loaded and databases signed in
   app_sources.py           connections, where each file came from, and fetching it again
+  app_stores.py            which files are also kept in a database, and writing them again
+  app_links.py             which tables of the folder are linked, and which version of each is used
+  app_alerts.py, watch.py, messenger.py  the numbers that are watched, how they went on, and telling somebody
   app_sql.py               worksheets, their history, and answers that become files
   app_prepare.py           the page on which a table is changed step by step
   app_chat.py              the chat: the AI's instructions and tools, what it gets to see, the loop, and the check of
                            its numbers. Changing the instructions or tools starts running chats anew
   app_ai.py                the connection to Claude (official package, installed on demand) or Ollama, and the key
   web/                     the app's pages. base.css has the colors, report.js turns reports into sentences,
-                           app.js is the window, chat.js the chat, data.js "Add data", prepare.js and sql.js the pages
-                           with these names, team.* and sign-in.html are for colleagues
+                           app.js is the window, chat.js the chat, data.js "Add data", prepare.js, sql.js, links.js,
+                           alerts.js and sharing.js the pages with these names, team.*, join.html and
+                           sign-in*.html are for colleagues
 claude/                    what is different in the plugin for the Claude app: SKILL.md, README, manifest, icon
 tools/build_claude_plugin.py  puts claude/, commands/ and scripts/ (without the app) into dist/pandexai-for-claude.zip
+tools/build_maps.py        makes scripts/maps/ from public data. Only needed when the maps should change
 commands/*.md              per-command instructions for the AI (input, how to run, JSON fields, tone)
 .claude/commands/pandex.md the /pandex slash command router
 SKILL.md                   the top-level skill file the AI reads first
@@ -222,6 +235,12 @@ Mistakes we have already made, so you do not have to:
 - Values from files only reach the page as text (`textContent`), never as HTML.
 - The app's server listens on 127.0.0.1 and needs its key for everything. The team's server must
   never get a way to the files, the reports or the commands.
+- A page for somebody who may only see some rows is made without the others. Hiding them in the page
+  isn't enough, because everybody can read the source of a page.
+- Only `saving.py` opens a connection that can write. It never replaces a table without the word for it
+  in the request, and until the last step the old table is untouched.
+- A program from the internet is only run if its fingerprint is the one written down in `app_online.py`.
+  For a newer version, take it from the release page of Cloudflare and change both.
 - Dashboards run in a sandboxed frame, because they hold data from files.
 - The AI in the chat gets a tool only if the worst it can do with it is make a new file. Whatever it
   gets to see is put together in `app_chat.py`. The key never goes to the page, into the folder with

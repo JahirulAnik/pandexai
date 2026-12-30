@@ -6,16 +6,22 @@ import subprocess
 import sys
 import threading
 import time
+import webbrowser
 from urllib.parse import parse_qs, unquote, urlsplit
 
+import startup
 from app_ai import Connection
+from app_alerts import Alerts
 from app_chat import Chat
 from app_http import DASHBOARD_RULES, PAGE_RULES, TYPES, WEB, Body, Handler, Server
+from app_online import Published, Tunnel
 from app_prepare import Prepare
 from app_sources import ENGINES, Sources, choose_folder
 from app_sql import Worksheets
+from app_stores import Stores
 from app_team import TeamServer
 from app_workspace import Problem, Workspace
+from storage import read_json, write_json
 
 # The app's window is a web page that this server gives to one browser on this computer. Nobody
 # else can use it: it only listens on this computer, and every request needs the key that the
@@ -32,10 +38,11 @@ class AppHandler(Handler):
 
     def allowed(self):
         app = self.server.app
+        return self.is_own_page() and secrets.compare_digest(self.cookie(app.cookie_name).encode(), app.key.encode())
+
+    def is_own_page(self):
         # Another web page could point its own name at this computer. Then the name is wrong.
-        if self.headers.get("Host") not in (f"127.0.0.1:{app.port}", f"localhost:{app.port}"):
-            return False
-        if not secrets.compare_digest(self.cookie(app.cookie_name).encode(), app.key.encode()):
+        if self.headers.get("Host") not in (f"127.0.0.1:{self.server.app.port}", f"localhost:{self.server.app.port}"):
             return False
         if self.command in ("GET", "HEAD"):
             return True
@@ -58,6 +65,10 @@ class AppHandler(Handler):
         dashboard = re.fullmatch(r"/dashboard/([0-9a-f]{12})", path)
         if dashboard:
             return self.answer(lambda: app.workspace.page(dashboard[1]), TYPES[".html"], [("Content-Security-Policy", DASHBOARD_RULES)])
+        if seen := re.fullmatch(r"/dashboard/([0-9a-f]{12})/as/([0-9a-f]{12})", path):
+            return self.answer(lambda: app.seen_by(seen[1], seen[2]), TYPES[".html"], [("Content-Security-Policy", DASHBOARD_RULES)])
+        if chart := re.fullmatch(r"/chart/([0-9a-f]{16})", path):
+            return self.answer(lambda: app.sql.chart_page(chart[1]), TYPES[".html"], [("Content-Security-Policy", DASHBOARD_RULES)])
         if path == "/api/chat":
             return self.send_lines(app.chat.follow())
         action = {"/api/state": app.state, "/api/reports": app.workspace.reports, "/api/ai": app.ai.status, "/api/sql": app.sql.all}.get(path)
@@ -86,6 +97,10 @@ class AppHandler(Handler):
         self.answer(add)
 
     def do_POST(self):
+        # The page without a key can't get in, but it can ask for a window that has one. The key goes to
+        # the browser of this computer, and never to whoever asked.
+        if urlsplit(self.path).path == "/open" and self.is_own_page():
+            return self.answer(lambda: self.server.app.show(self.rfile.read(self.body_length(100))))
         if not self.allowed():
             return self.refuse()
         action = self.server.app.actions.get(urlsplit(self.path).path)
@@ -127,12 +142,16 @@ class App:
         # Two folders can be open at the same time, and cookies don't know about ports.
         self.cookie_name = f"pandexai_{self.port}"
         self.team = TeamServer(self.workspace)
+        self.published, self.tunnel = Published(self.workspace, self.team), Tunnel(self.workspace, self.team)
         self.ai = Connection()
         self.sources = Sources(self.workspace)
+        self.alerts = Alerts(self.workspace, address=lambda: f"http://127.0.0.1:{self.port}/#alerts")
+        self.stores = Stores(self.workspace, self.sources)
         self.sql, self.prepare = Worksheets(self.workspace, self.sources), Prepare(self.workspace)
-        self.chat = Chat(self.workspace, self.ai, self.sources, self.sql, self.prepare)
-        self.idle = 0
-        workspace, team, ai, chat, sources, sql, prepare = self.workspace, self.team, self.ai, self.chat, self.sources, self.sql, self.prepare
+        self.chat = Chat(self.workspace, self.ai, self.sources, self.sql, self.prepare, self.alerts)
+        self.idle, self.shown = 0, float("-inf")
+        self.running_file = os.path.join(self.workspace.store, "keep_running.json")
+        workspace, team, ai, chat, sources, sql, prepare, alerts = self.workspace, self.team, self.ai, self.chat, self.sources, self.sql, self.prepare, self.alerts
         self.actions = {
             "/api/run": lambda m: workspace.run(m["command"], m["files"], m.get("options"), m.get("run")),
             "/api/stop": lambda m: workspace.stop(m["run"]),
@@ -145,9 +164,18 @@ class App:
             "/api/dashboard/save": lambda m: workspace.save_dashboard(m["id"], m["layout"], m.get("logo")),
             "/api/dashboard/refresh": lambda m: workspace.refresh_dashboard(m["id"], m.get("always", False)),
             "/api/dashboard/share": lambda m: workspace.share_dashboard(m["id"], m["shared"]),
+            "/api/dashboard/figures": lambda m: workspace.figures(m["id"]),
             "/api/dashboard/remove": lambda m: workspace.remove_dashboard(m["id"]),
             "/api/settings": lambda m: workspace.save_settings(m),
-            "/api/team": lambda m: team.change(m),
+            "/api/team": lambda m: self.change_team(m),
+            "/api/running": lambda m: self.keep_running(m["on"]),
+            "/api/online": lambda m: self.online(),
+            "/api/online/files": lambda m: {"files": self.published.choose(m)},
+            "/api/online/tunnel": lambda m: {"tunnel": self.tunnel.change(m)},
+            "/api/team/choices": lambda m: {"choices": workspace.choices()},
+            "/api/team/person": lambda m: team.keep_person(m),
+            "/api/team/person/remove": lambda m: team.remove_person(m["id"]),
+            "/api/team/person/invite": lambda m: team.invite(m["id"]),
             "/api/source/look": lambda m: sources.look(m),
             "/api/source/add": lambda m: sources.add(m),
             "/api/source/refresh": lambda m: sources.refresh(m["file"], m.get("run")),
@@ -157,12 +185,27 @@ class App:
             "/api/source/folder": lambda m: choose_folder(),
             "/api/connection": lambda m: sources.connect(m),
             "/api/connection/remove": lambda m: sources.connections.remove(m["id"]),
+            "/api/links": lambda m: workspace.links.look(m.get("run")),
+            "/api/links/add": lambda m: workspace.links.add(m),
+            "/api/links/remove": lambda m: workspace.links.remove(m),
+            "/api/links/use": lambda m: workspace.links.use(m),
+            "/api/alerts": lambda m: alerts.public(),
+            "/api/alerts/look": lambda m: alerts.look(m),
+            "/api/alerts/keep": lambda m: alerts.keep(m),
+            "/api/alerts/remove": lambda m: alerts.remove(m["id"]),
+            "/api/alerts/read": lambda m: alerts.read(),
+            "/api/alerts/way": lambda m: alerts.save_ways(m),
+            "/api/alerts/try": lambda m: alerts.try_computer(),
+            "/api/store": lambda m: self.stores.save(m),
+            "/api/store/change": lambda m: self.stores.change(m),
             "/api/sql/tables": lambda m: sql.tables(),
             "/api/sql/columns": lambda m: sql.columns(m),
             "/api/sql/run": lambda m: sql.run(m),
             "/api/sql/rows": lambda m: sql.rows(m),
             "/api/sql/column": lambda m: sql.column(m),
             "/api/sql/save": lambda m: sql.save(m),
+            "/api/sql/chart": lambda m: sql.chart(m),
+            "/api/sql/dashboard": lambda m: sql.put_on_dashboard(m),
             "/api/sql/sheet": lambda m: sql.keep(m),
             "/api/sql/sheet/remove": lambda m: sql.remove(m["id"]),
             "/api/sql/sheet/back": lambda m: sql.put_back(m),
@@ -194,9 +237,45 @@ class App:
         workspace = self.workspace
         return {
             "folder": workspace.folder, "version": self.version, "files": workspace.files(), "dashboards": workspace.dashboards(),
-            "settings": workspace.settings(), "team": self.team.status(), "rules": workspace.rules(), "ai": self.ai.status(),
+            "settings": workspace.settings(), "team": self.team.status(), "rules": workspace.rules(), "ai": self.ai.status(), "linked": workspace.links.groups(), "alerts": self.alerts.count(), "keeps_running": self.keeps_running, "stored": self.stores.public(),
             "sources": self.sources.public(), "connections": self.sources.connections.public(), "engines": ENGINES, "stamp": self.sources.stamp,
         }
+
+    @property
+    def keeps_running(self):
+        return bool(read_json(self.running_file, {}).get("on"))
+
+    def keep_running(self, on):
+        """Goes on fetching, watching and sharing when no window is open, and is there again after the
+        computer was started."""
+        try:
+            (startup.turn_on if on else startup.turn_off)(self.workspace.folder)
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            raise Problem(str(e) if isinstance(e, ValueError) else "This computer didn't allow it.") from e
+        write_json(self.running_file, {"on": bool(on)})
+        return {"on": bool(on)}
+
+    def change_team(self, message):
+        status = self.team.change(message)
+        self.tunnel.follow_team()
+        return status
+
+    def online(self):
+        return {"files": self.published.status(), "tunnel": self.tunnel.status()}
+
+    def seen_by(self, dashboard_id, person_id):
+        """A dashboard the way a colleague gets it, so that the owner can make sure."""
+        person = self.team.person(person_id)
+        if person is None:
+            raise Problem("This person isn't in the list any more.")
+        return self.team.page(dashboard_id, person)
+
+    def show(self, _message=None):
+        """Opens the app in the browser again. Asking for it many times doesn't open many windows."""
+        if time.monotonic() - self.shown > 3:
+            self.shown = time.monotonic()
+            webbrowser.open(self.address)
+        return {}
 
     def open(self, file_id, folder=False):
         """Opens a file in the program that belongs to it, or shows where it is."""
@@ -219,6 +298,7 @@ class App:
         for run_id in list(self.workspace.running):
             self.workspace.stop(run_id)
         self.workspace.rest(everything=True)
+        self.tunnel.stop()
         self.team.stop()
         self.server.shutdown()
 
@@ -229,10 +309,19 @@ class App:
             time.sleep(30)
             self.workspace.rest()
             if not self.sources.is_working:
-                threading.Thread(target=self.sources.refresh_what_is_due, daemon=True).start()
+                threading.Thread(target=self._look_after, daemon=True).start()
             is_working = self.workspace.running or self.chat.busy or self.ai.is_downloading
-            self.idle = 0 if self.team.running or is_working else self.idle + 1
+            self.idle = 0 if self.team.running or is_working or self.keeps_running else self.idle + 1
         self.stop()
+
+    def _look_after(self):
+        """Fetches what is due, and then looks at the numbers that somebody wants to be told about."""
+        self.sources.refresh_what_is_due()
+        if self.alerts.check():
+            self.sources.stamp += 1  # the window asks for it, and shows the news
+        self.tunnel.look_after()
+        self.published.look_after()
+        self.stores.look_after()
 
     def _warm_up(self):
         """Loading pandas takes a second or two, and so does what talks to Claude. Doing it now makes
@@ -246,7 +335,11 @@ class App:
                 pass  # the chat will say what is wrong
 
     def serve(self):
-        for job in (self._watch, self._warm_up, self.team.resume):
+        def resume():
+            self.team.resume()
+            self.tunnel.resume()
+
+        for job in (self._watch, self._warm_up, resume):
             threading.Thread(target=job, daemon=True).start()
         try:
             self.server.serve_forever()

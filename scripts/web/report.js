@@ -61,6 +61,8 @@ function fileNotes(report, name = null) {
 
 const FILLED = { median: "the median", mean: "the average", mode: "the most common value", zero: "", unknown: "", value: "" };
 
+const LONG = { tone: "info", text: "It has more rows than Excel can show, so it is a CSV file. PandexAI works with all of them." };
+
 function explainClean(report) {
   const columns = Object.entries(report.columns_cleaned || {}), rows = [], notes = [];
   let filled = 0, tidied = 0;
@@ -96,6 +98,7 @@ function explainClean(report) {
     report.empty_rows_removed && `${count(report.empty_rows_removed, "empty row")} removed`,
     filled && `${count(filled, "blank")} filled`, tidied && `${count(tidied, "column")} tidied`,
   ].filter(Boolean);
+  if (report.too_long_for_excel) notes.push(LONG);
   const file = report.cleaned_file;
   return {
     headline: parts.length ? `${capital(joined(parts))}.` : "Nothing to fix. This file was already clean.",
@@ -111,7 +114,7 @@ function explainClean(report) {
 }
 
 function explainGather(report) {
-  const files = Object.entries(report.row_counts_per_file), file = report.gathered_file, notes = [], sections = [];
+  const files = Object.entries(report.row_counts_per_file), file = report.gathered_file, notes = report.too_long_for_excel ? [LONG] : [], sections = [];
   const unmatched = (name, n) => n ? { text: fmt.number(n), tone: "warn" } : { text: "0", tone: "quiet" };
   const doubled = "Some IDs appear more than once on both sides, which doubled rows. Clean those files first and combine them again.";
   let headline, detail = "Your original files are unchanged.";

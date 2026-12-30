@@ -392,3 +392,37 @@ def test_every_sheet_gets_its_own_results(run_here, tmp_path):
     folders = [run_here("clean", f"year.xlsx::{name}", cwd=tmp_path)[1]["output_folder"] for name in ("Jan", "Feb")]
     assert folders == ["year_Jan_cleaned_results", "year_Feb_cleaned_results"]
     assert pd.read_excel(tmp_path / folders[1] / "cleaned.xlsx")["month"].tolist() == ["Feb", "Feb"]
+
+
+def test_a_result_that_is_too_long_for_excel_is_a_csv_file(tmp_path, monkeypatch):
+    import clean
+    import gather
+    import prepare
+    from discovery import discover_results
+
+    monkeypatch.setattr(clean, "MAX_EXCEL_ROWS", 5)
+    monkeypatch.chdir(tmp_path)
+    days = pd.date_range("2025-01-01", periods=8).strftime("%Y-%m-%d")
+    pd.DataFrame({"id": range(1, 9), "code": [f"{i:03d}" for i in range(8)], "day": days, "amount": [1.5, None, *range(6)]}).to_csv("a.csv", index=False)
+    pd.DataFrame({"id": range(11, 14), "code": ["x", "y", "z"], "day": days[:3], "amount": [1, 2, 3]}).to_csv("b.csv", index=False)
+    for made, key in ((clean.clean_file("a.csv"), "cleaned_file"), (gather.gather_files(["a.csv", "b.csv"]), "gathered_file"), (prepare.prepare_file("a.csv", ["sort by amount"]), "prepared_file")):
+        assert made[key].endswith(f"{key[:-5]}.csv") and made["too_long_for_excel"] is True
+        assert pd.read_csv(made[key], dtype=str)["code"].tolist()[0] in ("000", "001", "002")
+    # What is short stays an Excel file, and the longer version of before is gone.
+    assert clean.clean_file("b.csv")["cleaned_file"].endswith("cleaned.xlsx")
+    pd.DataFrame({"id": [1, 2], "code": ["a", "b"], "day": days[:2], "amount": [1, 2]}).to_csv("a.csv", index=False)
+    report = clean.clean_file("a.csv")
+    assert report["cleaned_file"].endswith("cleaned.xlsx") and "too_long_for_excel" not in report
+    assert discover_results(tmp_path) == [
+        ("a_cleaned_results/cleaned.xlsx", "a", ["cleaned"]), ("a_gathered_results/gathered.csv", "a", ["gathered"]), ("a_prepared_results/prepared.csv", "a", ["prepared"]), ("b_cleaned_results/cleaned.xlsx", "b", ["cleaned"])]
+
+
+def test_a_join_may_be_long_but_not_explode(monkeypatch):
+    import gatherer
+
+    monkeypatch.setattr(gatherer, "MAX_EXCEL_ROWS", 10)
+    orders = pd.DataFrame({"order_id": range(100, 130), "customer_id": [f"C{i % 6}" for i in range(30)], "amount": range(30)})
+    customers = pd.DataFrame({"customer_id": [f"C{i}" for i in range(6)], "city": list("abcdef")})
+    assert len(gatherer.gather_dataframes([orders, customers], ["orders.csv", "customers.csv"], ["customer_id"])[1]) == 30
+    with pytest.raises(ValueError, match="would give 180 rows"):
+        gatherer.gather_dataframes([orders, pd.concat([customers] * 6)], ["orders.csv", "customers.csv"], ["customer_id"])

@@ -32,7 +32,8 @@ Work
 - Files are known by their id, such as orders.csv or orders_cleaned_results/cleaned.xlsx. After you clean or combine files, go on with the new one. If there already is a clean version of a file, use it.
 - The columns of the file on the person's screen are in their message. Call look_at_file before you use the columns of any other file.
 - If a tool reports a problem, correct the call and try again. If it still doesn't work, say in plain words what is wrong.
-- The original files are never changed. You can't change single cells, delete anything, share dashboards or use the internet. The person can do the first two in Excel and with "Remove", and share dashboards on the page "Team".
+- Linked tables belong together. A dashboard or an alert about one of them can use the columns of all of them, as if they stood in one table. If a name is in several of them, write the table in front: customers.name. The other tools only know the columns of their own file: use ask_sql for several.
+- The original files are never changed. You can't change single cells, delete anything, share dashboards, link tables, write into a database or use the internet. The person can do the first two in Excel and with "Remove", share dashboards on the page "Team", link tables on the page "Linked tables", and choose "Put it in a database" for a file.
 - New data comes in on the page "Add data", which only the person can use: files, web addresses, Google Sheets, folders and databases. A file that came from there can be fetched again with refresh_file.
 
 Answers
@@ -74,7 +75,7 @@ SAVE_AS = _text("Also write the complete result to an Excel file with this name.
 CHARTS = (
     "One text per key figure or chart, the most important first. Forms: total amount | total amount by month | total amount by month and region | "
     "total amount by customer top 10 | total profit / total amount by month in % | (total sales - total cost) / total sales in % | table of total amount, number of rows by region | "
-    "scatter of total sales, total profit by customer | spread of amount | text: A note. "
+    "scatter of total sales, total profit by customer | spread of amount | map of total amount by country | total amount vs total target by month | text: A note. "
     "A title can stand in front (Best customers: total amount by customer top 10). At the end: vs last year | running within the year | as growth | goal 5000 | "
     "as line, columns, bars, stacked, area, share, donut, treemap, funnel, waterfall, heatmap, matrix or table. An entry like page: Details begins a new page"
 )
@@ -130,6 +131,11 @@ TOOLS = [
           between=_texts("For one file: two periods to compare, the older first, such as 2024 and 2025, or 2025-02 and 2025-03"),
           key=_text("For two files: the column that tells the rows apart, only if it isn't found by itself")),
     _tool("find_problems", "anomalies", "Finds what doesn't fit: sudden jumps, gaps in time, values far from the rest, and with several files entries that lead nowhere, such as orders from unknown customers.", ["files"], files=_texts("Ids of one or more files")),
+    _tool("set_alert", "alerts", "Watches a number from now on, and tells the person when it goes too high or too low. Only if the person wants to be told about something.",
+          ["file", "what", "per", "test", "limit", "title"], file=FILE, what=_text(f"One of these forms: {MEASURES}"),
+          per=_text("The number of each day, week and so on, or of all rows together", enum=["all", "day", "week", "month", "quarter", "year"]),
+          test=_text("below or above the limit, a change by more than limit percent against the time before, or unusual: far from what it usually is", enum=["below", "above", "change", "unusual"]),
+          limit={"type": "number", "description": "0.05 for a share of 5%. 0 if the test is unusual"}, title=_text("A short name in the person's language"), only=ONLY),
     _tool("make_dashboard", "dashboard", "Makes a dashboard with key figures and charts to click through. Without charts, PandexAI picks some that suit the data.", ["file", "title"],
           file=FILE, title=_text("A short title in the person's language"), charts=_texts(CHARTS), filters=_texts("Up to four columns to filter by, such as region")),
     _tool("look_at_dashboard", "dashboard", "Shows which charts and filters a dashboard has, and its main numbers.", ["dashboard"], dashboard=_text("Id of the dashboard")),
@@ -143,8 +149,8 @@ EDITION = hashlib.sha256(json.dumps([INSTRUCTIONS, TOOLS]).encode()).hexdigest()
 
 def wrong_input(schema, given, where="The input"):
     """What doesn't fit the description of a tool, or None. A small model doesn't always keep to it."""
-    kinds = {"object": dict, "array": list, "string": str, "integer": int, "boolean": bool}
-    if not isinstance(given, kinds[schema["type"]]) or schema["type"] == "integer" and isinstance(given, bool):
+    kinds = {"object": dict, "array": list, "string": str, "integer": int, "number": (int, float), "boolean": bool}
+    if not isinstance(given, kinds[schema["type"]]) or schema["type"] in ("integer", "number") and isinstance(given, bool):
         return f"{where} has to be of the type {schema['type']}."
     if "enum" in schema and given not in schema["enum"]:
         return f"{where} has to be one of these: {', '.join(schema['enum'])}."
@@ -246,8 +252,8 @@ def _is_known(value, step, known, is_share):
 class Chat:
     KEPT = ("log", "history", "told", "made_with", "cost", "length")
 
-    def __init__(self, workspace, connection, sources=None, sql=None, prepare=None):
-        self.workspace, self.connection, self.sources, self.sql, self.prepare = workspace, connection, sources, sql, prepare
+    def __init__(self, workspace, connection, sources=None, sql=None, prepare=None, alerts=None):
+        self.workspace, self.connection, self.sources, self.sql, self.prepare, self.alerts = workspace, connection, sources, sql, prepare, alerts
         self.file = os.path.join(workspace.store, "chat.json")
         self.changed = threading.Condition(threading.RLock())
         self.moves = 0  # goes up whenever something changes, so that nobody misses it
@@ -591,6 +597,21 @@ class Chat:
     def _find_problems(self, step, room, files):
         return self._run(step, room, "anomalies", files, {})
 
+    def _set_alert(self, step, room, file, what, per, test, limit, title, only=()):
+        file, title, self.run_id = self._find(file), one_line(title, 80), secrets.token_hex(8)
+        self._touch(step, files=[file], title=title)
+        known = {a["id"] for a in self.alerts.public()["alerts"]}
+        if any(a["name"] == title and a["file"] == file for a in self.alerts.public()["alerts"]):
+            raise Problem(f"There already is an alert called {title}. The person can change it on the page \"Alerts\".")
+        kept = self.alerts.keep({"file": file, "what": what, "per": None if per == "all" else per, "test": test, "limit": limit, "name": title, "only": list(only), "run": self.run_id})
+        alert = next(a for a in kept["alerts"] if a["id"] not in known)
+        self._touch(step, alert=alert["id"], about=alert["seen"]["text"])
+        lost = kept["ways"]["computer"].get("problem")
+        ways = [words for way, words in (("computer", "on this computer"), ("mail", "by mail"), ("chat", "in their team chat")) if kept["ways"][way]["on"]]
+        told = f"The person is told {' and '.join(ways)}, as long as PandexAI is running" if ways else "Messages are turned off, so they only see it in the app"
+        told += f". But on this computer none will appear at the moment: {lost.rstrip('.')}" if lost else ""
+        return f"The alert is set. {told}. Other ways can be chosen on the page \"Alerts\". What it says now: {alert['seen']['text']} {'It rings already.' if alert['seen']['rings'] else ''}".strip()
+
     def _make_dashboard(self, step, room, file, title, charts=(), filters=()):
         file, self.run_id = self._find(file), secrets.token_hex(8)
         self._touch(step, files=[file])
@@ -630,7 +651,7 @@ class Chat:
 
     def _situation(self, view, room):
         """What there is and what the person looks at, as far as it is new since the last message."""
-        parts = {"Today": f"{datetime.date.today():%A, %Y-%m-%d}", "Files": self._files(), "Dashboards": self._dashboards(), "On the screen": self._on_screen(view, room)}
+        parts = {"Today": f"{datetime.date.today():%A, %Y-%m-%d}", "Files": self._files(), "Linked tables": self._links(), "Dashboards": self._dashboards(), "On the screen": self._on_screen(view, room)}
         news = {name: text for name, text in parts.items() if text and self.told.get(name) != text}
         self.told = {**self.told, **news}
         return "".join(["<situation>\n", *(f"{name}: {text}\n" for name, text in news.items()), "</situation>\n"]) if news else ""
@@ -643,9 +664,13 @@ class Chat:
             if file["steps"]:
                 return f" ({', '.join(made[s] for s in file['steps'])} of {file['name']})"
             source = sources.get(file["id"], {})
-            return " (the answer to a question in SQL)" if source.get("kind") == "sql" else f" (from {source['from']}, can be fetched again)" if source else ""
+            sums = ", each row stands for several and the column rows says how many: count with total rows, and divide by it for an average" if source.get("sums") else ""
+            return " (the answer to a question in SQL)" if source.get("kind") == "sql" else f" (from {source['from']}, can be fetched again{sums})" if source else ""
         lines = [f"- {f['id']}{about(f)}" for f in files[:MAX_FILES]]
         return "\n" + "\n".join(lines + ([f"- and {len(files) - MAX_FILES} older ones"] if len(files) > MAX_FILES else [])) if files else "none yet"
+
+    def _links(self):
+        return "".join(f"\n- {file} with {', '.join(others)}" for file, others in list(self.workspace.links.groups().items())[:MAX_FILES])
 
     def _dashboards(self):
         return "".join(f'\n- {d["id"]} "{d["title"]}" from {d["file"]}' for d in self.workspace.dashboards()) or "none yet"

@@ -79,6 +79,8 @@ A blank stays a blank: if the amount is unknown, so is whether it is above 100.
      steps.txt, next to every result, so the same can be done with next month's file.
 2. The script prints a JSON report:
    - prepared_file: <name>_prepared_results/prepared.xlsx
+   - too_long_for_excel: present only if there are more rows than Excel can hold (1,048,575).
+     Then it is prepared.csv. Tell the user.
    - row_count_before, column_count_before, row_count, column_count, columns
    - steps: each one with its row_count, column_count and sometimes a note, such as "3 rows
      without a match" or "2 values couldn't be changed and are blank now". Pass these on.

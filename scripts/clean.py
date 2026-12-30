@@ -66,6 +66,21 @@ def write_workbook(path, sheets):
                         cell.data_type = "s" if cell.data_type == "f" else cell.data_type
 
 
+def write_result(folder, name, result):
+    """Saves a result that other commands can go on with, a table or {name of the sheet: table}. It is
+    <name>.xlsx, or <name>.csv if it has more rows than Excel can hold. Only one of the two is ever there."""
+    sheets = result if isinstance(result, dict) else {name: result}
+    is_long = len(sheets) == 1 and max(map(len, sheets.values())) > MAX_EXCEL_ROWS
+    path, other = (os.path.join(folder, f"{name}.{kind}") for kind in (("csv", "xlsx") if is_long else ("xlsx", "csv")))
+    if is_long:
+        next(iter(sheets.values())).to_csv(path, index=False, encoding="utf-8")
+    else:
+        write_workbook(path, sheets)
+    if os.path.exists(other):
+        os.remove(other)
+    return path
+
+
 def open_table(path):
     """load_dataframe, with any failure turned into one plain sentence about this file."""
     try:
@@ -89,16 +104,17 @@ def clean_file(path, fill=(), day_first=False):
         df, fill_rules, day_first
     )
 
-    # The cleaned file, and all review files, are always saved as .xlsx with
-    # AutoFilter dropdowns on every column and auto-sized widths - so the
-    # user can filter/sort by region, date, gender, status, etc. directly in
-    # Excel, regardless of what format the original input file was.
+    # The cleaned file, and all review files, are saved as .xlsx with AutoFilter
+    # dropdowns on every column and auto-sized widths - so the user can filter/sort
+    # by region, date, gender, status, etc. directly in Excel, regardless of what
+    # format the original input file was. Only what is too long for Excel is a .csv.
     output_folder = results_folder(path, "cleaned")
-    cleaned_path = os.path.join(output_folder, "cleaned.xlsx")
-    write_workbook(cleaned_path, {"cleaned": cleaned_df})
+    cleaned_path = write_result(output_folder, "cleaned", cleaned_df)
     report["file"] = path
     report["output_folder"] = output_folder
     report["cleaned_file"] = cleaned_path
+    if cleaned_path.endswith(".csv"):
+        report["too_long_for_excel"] = True
 
     review_files = {
         "duplicates": duplicates_df,
@@ -108,9 +124,7 @@ def clean_file(path, fill=(), day_first=False):
     }
     for name, rows in review_files.items():
         if len(rows) > 0:
-            review_path = os.path.join(output_folder, f"{name}.xlsx")
-            write_workbook(review_path, {name: rows})
-            report[f"{name}_file"] = review_path
+            report[f"{name}_file"] = write_result(output_folder, name, rows)
 
     if duplicate_column_names:
         report["duplicate_column_names_found"] = duplicate_column_names

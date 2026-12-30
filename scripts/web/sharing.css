@@ -1,0 +1,50 @@
+/* The page "Team": who may come in, what they see, and the ways from outside. */
+.either { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.either .pick { padding: 14px 18px 15px 16px; border-radius: 14px; background: var(--paper); box-shadow: var(--lift); }
+.either .pick:has(:checked) { background: var(--band); }
+.either .pick:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.either .pick input { outline: none; }
+.either b, .outside b { font-weight: 600; }
+.below { margin-top: 14px; }
+
+.people li { align-items: start; }
+.people .doing { display: flex; align-items: center; gap: 2px; margin-right: -8px; }
+.people .doing .button { min-height: 32px; margin-right: 4px; padding: 4px 12px; }
+.people small { display: block; margin-top: 2px; color: var(--ink-3); font-size: 13px; white-space: normal; }
+.people small.waits { color: var(--accent-ink); }
+.people .wide { grid-column: 1 / -1; margin: 10px 0 6px; padding-top: 16px; border-top: 1px solid var(--line); }
+.people .wide.alone { margin: 0; padding: 20px 20px 22px; border: 0; }
+.people .links { margin-top: 6px; font-size: 15px; }
+.people .links a { overflow-wrap: anywhere; }
+.person { display: grid; gap: 16px; max-width: 440px; }
+.values { display: grid; align-content: start; gap: 6px; max-height: 232px; overflow: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--desk); }
+.many { overflow-wrap: anywhere; }
+.invitation, .outside .address { display: grid; gap: 10px; }
+.people .address, .outside .address { display: flex; align-items: center; gap: 8px 12px; }
+.people .address strong, .outside .address strong { font-size: 16px; }
+.people .address .button, .outside .address .button { min-height: 34px; padding: 4px 12px; }
+.people .hint, .outside .hint { color: var(--ink-3); font-size: 13px; overflow-wrap: anywhere; }
+
+.outside > li { grid-template-columns: 20px minmax(0, 1fr); align-items: start; gap: 4px 14px; padding: 18px 20px 20px; }
+.outside > li.flips { grid-template-columns: 20px minmax(0, 1fr) auto; }
+.outside > li > .icon { margin-top: 1px; color: var(--ink-2); }
+.outside > li > div { display: grid; gap: 10px; }
+.outside > li > div > p:first-of-type { max-width: 64ch; margin-top: -8px; overflow-wrap: anywhere; }
+.outside .switch { padding: 0; }
+.outside .ends { margin-top: 2px; }
+.outside .small-form { max-width: 440px; margin: 0; padding-top: 2px; }
+.files { display: grid; gap: 4px; }
+.files li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; overflow-wrap: anywhere; }
+.files span { font-weight: 500; }
+.outside p.doing-now { display: flex; align-items: center; gap: 10px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.doing-now::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); animation: wait 0.7s ease-in-out infinite alternate; }
+
+.setting { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 4px 20px; }
+.setting .switch { padding: 1px 0 0; }
+.setting b { font-weight: 500; }
+
+@container page (max-width: 640px) {
+  .either { grid-template-columns: minmax(0, 1fr); }
+  .people li { grid-template-columns: minmax(0, 1fr); }
+  .people .doing { margin: 4px 0 0 -10px; }
+}

@@ -3,7 +3,8 @@
 Makes an interactive dashboard from a data file, like one in Power BI: pages with key
 figures, charts and tables that all react to filters and to each other.
 It is a single HTML file that opens in any browser, works without internet, and
-sends nothing anywhere. The original file is NEVER modified.
+sends nothing anywhere. It can use several files that belong together at the same time
+(see "Several tables"). The original files are NEVER modified.
 
 In the page, the user can:
 - filter by date and category, and click any bar, legend entry or table row to
@@ -35,10 +36,15 @@ pass each one with --show. A visual is written like this:
     table of total amount, number of rows by region
     scatter of total sales, total profit by customer   one dot for each customer
     spread of amount                            how often which amounts occur
+    map of total amount by country              also by state or city
+    total amount vs total target by month       two numbers next to each other
     text: Returns are not included.             a note between the charts
 
 - Use column names exactly as they are in the file, in double quotes if they contain
   spaces. "by month" uses the main date column, "by month of ship_date" another one.
+- Maps know the countries of the world, their states and regions, and almost 70,000 towns, in
+  English and in their own language. If the file also has a latitude and a longitude for
+  each place, any other place works too. "by state as map" is the same as "map of ...".
 - A title in front: "Revenue: total amount by month"
 - At the end, in any order: "top 5", "in €" (any unit), "narrow", "half", "wide" or "full"
   for the width, and what it is shown as:
@@ -57,6 +63,8 @@ pass each one with --show. A visual is written like this:
     from the year before
   - "smoothed over 3": the average of the last 3 periods
   - "goal 5000": a line that should be reached. For one number, how much of it is reached.
+  - "vs total target": another number, for example from a second table. It is drawn next to
+    the first one, and a key figure says how far apart they are.
 - Visuals that are one number become the key figures at the top.
 - Pages: "page: Details" begins a new page. Everything after it is on that page. Give a page
   one question it answers, and leave it out for a small dashboard.
@@ -65,6 +73,29 @@ A good dashboard has 3 to 5 key figures, then how the main one develops over tim
 what it is made of. About 6 charts are enough. Add up amounts, but never prices, ages,
 ratings or percentages: use the average for those. For a margin or an average per
 order, divide two totals instead of averaging a column of percentages.
+
+If a file has a column called "rows", a database has added it up before: each row stands
+for so many. Then "total rows" says how many there are, and "total amount / total rows" is
+the average. The script does that by itself when it chooses the visuals.
+
+## Several tables
+
+Files that belong together are used side by side, without combining them first:
+
+    python scripts/dashboard.py orders.csv --with customers.csv --with returns.csv
+      --show "total amount by segment" --show "number of returns by month"
+
+- The first file is the main one. Each of its rows can use the columns of the others: an
+  order knows the segment of its customer.
+- Every number is counted in the rows of its own table. If orders and returns were combined,
+  an order with two returns would count twice. Here "total amount" stays right.
+- "number of returns" counts the rows of the table returns. Two amounts from different
+  tables can be compared: "total amount vs total target by region".
+- The links are found by themselves. If one is missing or wrong, name it:
+  --link "orders.customer_id = customers.id"
+- If a column is in several tables, write the table in front: customers.name
+- Say how many rows have no partner in a linked table (rows_without_a_match). Their values
+  are blank in the charts.
 
 ## How to run this command
 
@@ -77,7 +108,12 @@ order, divide two totals instead of averaging a column of percentages.
      the user's company
    - --layout <file>: visuals and settings from a file. pandex-dashboard.txt in the
      project folder is used automatically if there is no --show.
+   - --with <file>: once per file that belongs to it, see "Several tables"
+   - --link "<table>.<column> = <table>.<column>": only if a link isn't found by itself
+   - --only "<condition>", such as "region = North" (written as in commands/calculate.md):
+     the page holds no other rows, in none of its tables. For somebody who may only see a part.
    - --locked: for sharing. Leaves out the editor and every column no visual uses.
+   - --model, --rows and --choices are used by the app itself. Don't use them.
 2. The script prints a JSON report. Fields to look for:
    - dashboard_file: the page
    - visuals_source: "command", the name of the layout file, or "automatic"
@@ -89,6 +125,10 @@ order, divide two totals instead of averaging a column of percentages.
      - the others have groups (how many there are), the 3 highest, and the lowest
      - with "vs last year": against_last_year (the newest complete period and the same one a
        year before), or value, a_year_before and percent_change, with the days they are about
+     - with "vs" another number: compared_with, and that_one with its numbers
+     - on a map: places_not_found, the names that aren't on it. Mention them.
+   - tables and links, if there are several: how many rows each one has, how they are linked,
+     and rows_without_a_match
    - pages, filters, date_column, rows_without_a_date
    - columns_in_the_page: every column whose values are inside the file
    - visuals_left_out: lines of the layout file that don't fit this data, and why
@@ -124,6 +164,8 @@ pandex-dashboard.txt has one visual per line, and settings with a colon:
     page: Products
     total amount by product and region as matrix in €
 
+With several tables, "with: customers.csv, returns.csv" names the other files, and
+"link: orders.customer_id = customers.id" a link that isn't found by itself.
 Lines starting with # are comments. The logo is looked up next to the layout file.
 
 ## Example

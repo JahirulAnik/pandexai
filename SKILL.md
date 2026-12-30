@@ -52,7 +52,8 @@ that line, and then the command again.
 - fetch - gets a file or a table from the web, a whole folder of files, or a
   table of a database into the project. See commands/fetch.md.
 - clean - diagnoses and cleans a CSV, Excel or JSON file, writing
-  cleaned.xlsx and review files into <name>_cleaned_results/. See
+  cleaned.xlsx and review files into <name>_cleaned_results/. (Results with
+  more rows than Excel can hold are .csv files, for every command.) See
   commands/clean.md.
 - gather - combines two or more files into one workbook: joined on a column
   with real value overlap, stacked if they have the same columns, or kept as
@@ -77,11 +78,11 @@ that line, and then the command again.
   in one file. See commands/compare.md.
 - anomalies - references between files that lead nowhere, contradictions,
   extreme values, spikes and gaps over time. See commands/anomalies.md.
-- dashboard - an interactive dashboard in a single HTML file: pages, key figures,
-  charts, comparisons with last year, filters, and an editor to change all of it
-  without code. See commands/dashboard.md.
-- app - opens all of this as an app in the browser, with buttons and a chat, and
-  shares dashboards with colleagues in the same network. See commands/app.md.
+- dashboard - an interactive dashboard in a single HTML file, from one table or
+  several linked ones: pages, key figures, charts, maps, comparisons with last year,
+  filters, and an editor to change all of it without code. See commands/dashboard.md.
+- app - opens all of this as an app in the browser, with buttons, a chat, linked
+  tables and alerts, and shares dashboards with colleagues. See commands/app.md.
 
 Every command except fetch, sql and app can be run without a filename after
 gather, and then uses what gather last produced. One sheet of a workbook is written as

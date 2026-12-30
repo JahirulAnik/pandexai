@@ -79,6 +79,16 @@ main:has(.bench) { overflow: hidden; scrollbar-gutter: auto; }
 .results .data thead .row { padding: 10px 14px; }
 @media (hover: hover) { .results .data thead th > button:hover { background: var(--band); } }
 .results .under { flex: none; align-items: center; min-height: 54px; }
+.outcome:has(.views) { display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
+.outcome:has(.drawn) { overflow: hidden; }
+.views { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.views .switcher { margin: 0; }
+.views .switcher button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 14px 0 10px; }
+.views .switcher .icon { width: 17px; height: 17px; }
+.views .gap { flex: 1; }
+.drawn { flex: 1; width: 100%; min-height: 380px; border: 0; background: none; }
+.pinning { max-width: 520px; }
+.pinning .ways { display: flex; gap: 8px; }
 .saver form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .saver input { width: 210px; }
 .saver select { width: auto; }

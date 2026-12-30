@@ -26,7 +26,8 @@ book.xlsx::February for one. Without that, only the first sheet is used.
 
 The original files are NEVER modified. A new results folder is created
 named "<first-file-name>_gathered_results", containing "gathered.xlsx"
-(with Excel AutoFilter on every sheet).
+(with Excel AutoFilter on every sheet), or "gathered.csv" if there are more rows
+than Excel can hold (1,048,575).
 
 If no filenames are given at all, it auto-discovers every data file
 (CSV/Excel/JSON) sitting directly in the current project folder (not
@@ -54,6 +55,7 @@ gather just produced, so they can be chained.
    - row_counts_per_file: how many rows each input file had
    - final_row_count: rows in the combined result (not for linked_sheets)
    - gathered_file: path to the output file (in a folder next to the first input file)
+   - too_long_for_excel: present only if it had to be a .csv file. Tell the user.
    - auto_discovered_files: present only when no filenames were given -
      the list of files gather found and used on its own. Always tell the
      user which files these were, they didn't type them themselves.

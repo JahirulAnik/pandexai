@@ -17,6 +17,7 @@ import pandas as pd
 import pytest
 import storage
 from app_ai import Connection
+from app_alerts import Alerts
 from app_chat import TOOLS, Chat, brief, unknown_numbers, wrong_input
 from app_prepare import Prepare
 from app_sources import Sources
@@ -64,7 +65,7 @@ def folder(tmp_path):
 def chat_in(folder, connection):
     workspace = Workspace(folder)
     sources = Sources(workspace, os.path.join(folder, ".home"))
-    return Chat(workspace, connection, sources, Worksheets(workspace, sources), Prepare(workspace))
+    return Chat(workspace, connection, sources, Worksheets(workspace, sources), Prepare(workspace), Alerts(workspace, os.path.join(folder, ".home")))
 
 
 @pytest.fixture
@@ -428,6 +429,30 @@ def test_questions_in_sql(chat, connection, fake, folder):
     assert "Regions.csv (the answer to a question in SQL)" in json.dumps(fake.requests[-1])
 
 
+def test_linked_tables_and_alerts(chat, connection, fake, folder):
+    claude(connection)
+    (folder / "regions.csv").write_text("region,manager,country\nNorth,Anna,Norway\nSouth,Ben,Italy\nEast,Cleo,Poland\n")
+    sales = pd.read_csv(folder / "sales.csv").assign(region=["North", "North", "South", "South", "South"])
+    sales.to_csv(folder / "sales.csv", index=False)
+    chat.workspace.links.add({"links": [{"table": "sales.csv", "column": "region", "to": "regions.csv", "to_column": "region"}]})
+    alert = {"file": "sales", "what": "total amount", "per": "month", "test": "below", "limit": 500, "title": "Weak month"}
+    fake.script = [
+        [("make_dashboard", {"file": "sales.csv", "title": "Managers", "charts": ["total amount by manager", "map of total amount by country"]})],
+        [("set_alert", {**alert, "limit": True}), ("set_alert", {**alert, "test": "change", "per": "all"}), ("set_alert", alert), ("set_alert", {**alert, "per": "all", "only": ["manager = Anna"], "title": "Anna"})],
+        [("set_alert", {**alert, "limit": 400})], "Done.",
+    ]
+    log = ask(chat, "Who sells most? And tell me about weak months")
+    first = fake.requests[0]["messages"][0]["content"][0]["text"]
+    assert "Linked tables: \n- sales.csv with regions\n- regions.csv with sales" in first
+    assert [e["state"] for e in log if e["who"] == "step"] == ["done", "failed", "done", "done", "failed"]
+    assert "Ben" in results(fake.requests[1])[0]
+    refused, no_past, made, only = results(fake.requests[2])
+    assert "limit has to be of the type number" in refused and "a number per day" in no_past and "It rings already" in made and "on this computer" in made and "150.5" in only
+    kept = {a["name"]: a for a in chat.alerts.public()["alerts"]}
+    assert set(kept) == {"Weak month", "Anna"} and kept["Anna"]["only"] == ["manager = Anna"] and kept["Weak month"]["per"] == "month"
+    assert log[2]["alert"] == kept["Weak month"]["id"] and log[2]["title"] == "Weak month" and "below 500" in log[2]["about"]
+
+
 def test_only_known_sources_are_fetched_again(chat, connection, fake, folder, monkeypatch):
     claude(connection)
     fetched = []
@@ -494,7 +519,7 @@ def test_two_windows_and_one_that_comes_late(chat, connection, fake):
 
 
 def test_every_tool_does_what_a_button_does():
-    assert {t["step"] for t in TOOLS} == {*COMMANDS, "dashboard", "prepare", "sql", "fetch"}
+    assert {t["step"] for t in TOOLS} == {*COMMANDS, "dashboard", "prepare", "sql", "fetch", "alerts"}
     for tool in TOOLS:
         _self, _step, _room, *wanted = inspect.signature(getattr(Chat, f"_{tool['name']}")).parameters.values()
         assert [p.name for p in wanted] == list(tool["schema"]["properties"]), tool["name"]
@@ -509,6 +534,7 @@ def test_what_a_small_model_gets_wrong():
     for given in (None, [], {}, {"file": 5}, {"file": "a", "other": 1}, {"file": "a", "day_first": "yes"}, {"file": "a", "fill": [{"column": "x"}]}, {"file": "a", "fill": [{"column": "x", "how": "magic"}]}):
         assert wrong_input(schema, given), given
     assert wrong_input({"type": "integer"}, True) and not wrong_input({"type": "integer"}, 5)
+    assert wrong_input({"type": "number"}, True) and wrong_input({"type": "number"}, "5") and not wrong_input({"type": "number"}, 5) and not wrong_input({"type": "number"}, 0.5)
 
 
 def test_results_are_made_short():

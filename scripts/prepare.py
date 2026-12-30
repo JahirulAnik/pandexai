@@ -1,6 +1,6 @@
 import os
 
-from clean import CommandLine, open_table, resolve_input_path, results_folder, run_command, write_workbook
+from clean import CommandLine, open_table, resolve_input_path, results_folder, run_command, write_result
 from cleaner import exact_view
 from preparer import STEP_HELP, do_steps
 
@@ -26,10 +26,11 @@ def prepare_file(path, steps):
     if len(table.columns) == 0 or len(table) == 0:
         raise ValueError("After these steps nothing is left of the table. " + (f"The last row disappeared in step {next(i for i, s in enumerate(done, start=1) if s['row_count'] == 0)}." if len(table) == 0 and done else ""))
     folder = results_folder(path, "prepared")
-    prepared = os.path.join(folder, "prepared.xlsx")
-    write_workbook(prepared, {"prepared": table})
+    prepared = write_result(folder, "prepared", table)
     with open(os.path.join(folder, "steps.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join([f"# What was done with {os.path.basename(path)}. Do it again with: prepare.py <file> --steps steps.txt", *steps, ""]))
+    if prepared.endswith(".csv"):
+        notes["too_long_for_excel"] = True
     if odd:
         notes["not_all_dates"] = {str(c): n for c, n in odd.items()}
     return {

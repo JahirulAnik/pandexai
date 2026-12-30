@@ -37,29 +37,30 @@ the next time. It needs Python 3.10+ and Node 18+ on the computer. To get a newe
 - **[Prepare](#preparing-a-table)** a table step by step, like Power Query in Power BI.
 - **Calculate** what you want to know: a total, the ten best customers, sales per month. Or
   ask in [SQL](#asking-in-sql), like in Snowflake.
-- **Make a [dashboard](#dashboard-file)** with several pages, compare this year with the last
-  one, change every chart without code, and give it your company's name, color and logo.
+- **[Link tables](#linked-tables)** that belong together, and one dashboard uses the orders,
+  the customers and the products.
+- **Make a [dashboard](#dashboard-file)** with several pages and maps, compare this year with the
+  last one, change every chart without code, and give it your company's name, color and logo.
 - **Or just say it.** Open the [chat](#the-chat) and write "clean this and show our best
   customers".
-- **Share it with your team.** Turn on sharing, choose a password, and send your colleagues
-  one address. They can filter and click through the dashboards from their own computers, but
-  not change them, and they never see your files.
+- **[Alerts](#alerts)** tell you when a number gets too high, too low, or unlike it usually is.
+- **[Share it with your team](#sharing-with-your-team).** They can filter and click through the
+  dashboards from their own computers, but not change them, and they never see your files. You
+  can decide for each person which rows they see.
 - **It stays up to date.** Replace a file with a newer one and its clean version and its
   dashboards follow, on your colleagues' screens too. What you corrected by hand in a clean
   file is never overwritten.
 
 **What stays where:** the app runs on your computer and sends nothing anywhere, unless you
-connect its chat to Claude. When you add data from the web or a database, it asks only that
-place. Only the browser you started it in can use it. Colleagues reach a
-second, separate page that knows nothing but the shared dashboards, and those hold only the
-columns their charts need. It is made for the network of your office or a VPN, not for the open
-internet: the connection isn't encrypted. The computer has to be on, with the app open, when
-somebody wants to look.
+connect its chat to Claude, let it send alerts by mail or to a chat, or share dashboards outside
+of your network. When you add data from the web or a database, it asks only that place. Only the
+browser you started it in can use it. Colleagues reach a second, separate page that knows
+nothing but the shared dashboards, and those hold only the columns their charts need.
 
 ### Getting data
 
 Press **+** next to "Files". Whatever you add becomes a file in your folder, and everything
-works with it as usual. Where it came from is only read, never changed.
+works with it as usual. Where it came from is only read.
 
 | From | What you can add |
 |---|---|
@@ -68,9 +69,35 @@ works with it as usual. Where it came from is only read, never changed.
 | **A database** | Tables, views and queries from Snowflake, SQL Server, PostgreSQL, MySQL and MariaDB, and others through ODBC |
 
 Press "Fetch now" for the newest numbers, or let the app fetch them every 15 minutes, every
-hour or every day while it is open. Dashboards follow by themselves. The password of a database
-is kept outside your folder, locked with your Windows account, or on other systems in a file only
-you can read.
+hour or every day. Dashboards follow by themselves. With "Keep PandexAI running" in the settings
+this goes on when no window is open, and after the computer was started again. The password of a
+database is kept outside your folder, locked with your Windows account, or on other systems in a
+file only you can read.
+
+**Tables that are too big for your computer** can stay where they are. The database adds them up
+by day and by the columns you choose, and only the sums come to you:
+
+![A table with 1.5 million orders in a database, and next to it the choice to fetch only its sums](docs/sums.png)
+
+These 1.5 million orders become 2,100 rows, and every total and average on a dashboard is still
+exact. If you need the rows themselves, up to 20 million can be fetched. They are kept as a Parquet
+file.
+
+**The other way round** works too. "Put it in a database" writes a table from your folder into
+Snowflake, SQL Server, PostgreSQL or MySQL, where other programs find it, and does it again
+whenever the file changes, if you like. A table that is there already is only replaced if you say so.
+
+### Linked tables
+
+![The tables of a shop, connected with threads between the columns that belong together](docs/links.png)
+
+Orders, customers, products and returns are different lists, but they belong together. On the page
+"Linked tables" PandexAI shows which columns fit and how well, and one click links them. A dashboard
+about the orders then also knows the city of each customer and the price of each product.
+
+Every number is counted in its own table. If orders and returns were put into one table, an order
+with two returns would count twice. Here the sales stay right, and the returns next to them too. Two
+tables with amounts can be compared, such as sales and targets.
 
 ### Preparing a table
 
@@ -90,7 +117,38 @@ Every file is a table, and so is every clean or prepared version. Names are comp
 write, Ctrl Enter runs the question, and a click on a column shows how its values are spread. Save
 an answer as a file, and it follows its files like everything else. Worksheets are kept, and so are
 your last 100 questions. The same worksheets ask a connected database. Only questions are possible, so
-nothing can be changed or deleted by mistake.
+nothing can be changed or deleted by mistake. "Chart" shows the answer as a chart, and puts it on a
+dashboard if you like it.
+
+### Alerts
+
+![An alert for weekly sales: a chart with the weeks that would have rung in orange](docs/alerts.png)
+
+Choose a number, such as the sales of each week or the share of returned orders, and when you want
+to hear about it: below or above a limit, after a sudden change, or when it is unlike it usually is.
+The chart shows how often that would have happened until now, so you find a good limit before you
+save it. You are told on this computer, by mail, or in a chat (Slack, Teams, Discord, Google Chat).
+
+### Sharing with your team
+
+![Three colleagues: Anna sees only the rows of the North, Ben those of the South and the West, Clara everything](docs/team.png)
+
+Turn on sharing on the page "Team" and send your colleagues the address. There are two ways to let
+them in:
+
+- **One password for everybody.** Everybody sees the same.
+- **Each person signs in by themselves.** You invite them with a link that works once, and they choose
+  their own password. For each person you decide which rows they see, such as only the region North.
+  Their pages hold no other rows, so there is nothing hidden in them that somebody could find.
+
+This works in the network of your office or through a VPN. For colleagues outside of it:
+
+| | How it works | Good to know |
+|---|---|---|
+| **Locked files** | The dashboards become one file that only opens with the password. It goes into a folder that OneDrive or Google Drive keeps in step, or onto your web space (FTPS), and is renewed there when the numbers change | Works in any browser, even when your computer is off. Whoever finds the file without the password can't read it (AES-256) |
+| **An address on the internet** | A free tunnel of Cloudflare leads to the page for your team | The computer has to be on and awake. The first time, the app downloads Cloudflare's program (20 to 56 MB), and it can take a quarter of an hour until a new address is known. The address is a new one every time the app starts, unless you have a domain and make your own tunnel at Cloudflare. The pages travel through Cloudflare, under its terms and without a guarantee |
+
+Inside your network the connection isn't encrypted. Choose passwords that you use nowhere else.
 
 ### The chat
 
@@ -114,9 +172,9 @@ You choose who answers, and can change it at any time:
 - **The AI doesn't calculate.** It asks PandexAI to do it. If it writes a number that is in none
   of the results, the app marks it, so you know which ones to rely on.
 - **It can't break anything.** It cleans, combines, prepares, checks and calculates into new
-  files, and makes dashboards. It can't change or delete your files, share them, or go to
-  addresses on the internet. It can only fetch a file again that you have added from there. What
-  you corrected by hand is left alone.
+  files, makes dashboards, and sets alerts. It can't change or delete your files, share them,
+  write into a database, or go to addresses on the internet. It can only fetch a file again that
+  you have added from there. What you corrected by hand is left alone.
 - **Your key stays with you.** It is kept outside the folder with your files, locked with your
   Windows account, or on other systems in a file only you can read.
 
@@ -440,6 +498,14 @@ above is made from the made-up orders in [`examples/`](examples).
   or table row, and every other number follows. Click a month to zoom in to its weeks.
 - **Pages, like in Power BI**, comparisons with last year, running totals, growth and goals.
   Save the numbers of any chart for Excel.
+- **Maps** of countries, their states, and almost 70,000 towns, drawn without the internet.
+- **Several files at once:** `/pandex dashboard orders.csv with customers.csv and returns.csv`.
+  The links between them are found by themselves, and every number is counted in its own table.
+
+![A dashboard about a coffee shop: sales next to their targets, categories, a map of cities, and the best customers](docs/map.png)
+
+*Five linked tables: orders, customers, products, returns and targets.*
+
 - **Say what you want to see:** `/pandex dashboard sales.csv with revenue per month, margin by
   product and our best customers, in our green`. Say nothing, and it picks visuals that suit
   the data.
@@ -461,6 +527,8 @@ above is made from the made-up orders in [`examples/`](examples).
 | `... vs last year`, `... running within the year`, `... as growth`, `... smoothed over 3`, `... goal 5000` | Compared with the year before, added up, in percent, as a moving average, or with a goal |
 | `table of total amount, number of rows by region` | A table to sort |
 | `scatter of total sales, total profit by customer`, `spread of amount` | One dot for each customer, or how often which amounts occur |
+| `map of total amount by country`, `... by state`, `... by city` | A map. Other places work with a latitude and a longitude |
+| `total amount vs total target by month`, `number of returns by month` | Two numbers next to each other, or the rows of another table |
 | `page: Details`, `text: Returns are not included.` | A new page, or a note |
 
 The page calculates every click itself. Tests compare it with pandas on real data, for
@@ -497,11 +565,13 @@ conflicts, because a customer who orders twice looked like a duplicate.
 **Works today**
 
 - All twelve commands, as described above, and the app with a button or a page for each of them.
-- Getting data from PostgreSQL has been tried with a real server. For Snowflake, SQL Server, MySQL
-  and ODBC the tests use stand-ins, so please report it if one of them makes trouble.
+- Getting data from PostgreSQL, writing into it and letting it add up a big table have been tried
+  with a real server, and the address on the internet with the real Cloudflare. For Snowflake, SQL
+  Server, MySQL and ODBC the tests use stand-ins, and so do alerts by mail and in a chat. Please
+  report it if one of them makes trouble.
 - The chat in the app. It is new, and its tests use a stand-in for the AI, so have a look at the
   steps a real one takes. A small free model will misunderstand you more often than Claude.
-- Sharing dashboards with a team in the same network, with a password.
+- Sharing dashboards with a team, with one password or with only their own rows for each person.
 - Cleaning 100,000 rows takes about 15 seconds, including writing the Excel files.
 - Non-UTF-8 files are read as Windows text, and the report says so.
 - Malformed CSV lines are skipped and reported by line number instead of failing the file.
@@ -512,8 +582,12 @@ conflicts, because a customer who orders twice looked like a duplicate.
 - A table has to start in the first row of its file or sheet, with the column names. If
   there is a title above it, the report says so, and `prepare` can use a lower row as the names.
 - Pages and links that need a sign-in can't be fetched. Tables inside a PDF can't either.
-- Data is fetched by itself only while the app is open. One table or query of a database brings at
-  most 1,000,000 rows, and the app says so if there were more.
+- Data is fetched and alerts ring only while the app is running, so the computer has to be on and awake.
+- One table or query of a database brings at most 1,000,000 rows, or 20,000,000 if you choose that,
+  and the app says so if there were more. Bigger ones are added up in the database.
+- An Excel file holds 1,048,575 rows. A longer result is saved as a CSV file, which PandexAI reads
+  completely and Excel only in part.
+- The app itself is for one person. Colleagues open dashboards, but can't work in it.
 - If every date in a column works both ways round (`05/06/2024`), month first is assumed
   and the report says so. `--day-first` on `clean` turns it around.
 - Malformed CSV lines are dropped, not repaired. The line numbers are in the report so
@@ -525,10 +599,9 @@ conflicts, because a customer who orders twice looked like a duplicate.
   In the app it follows its file. It holds up to 200,000 rows as they are. Above that, rows
   are summed per day and category first, which keeps every number exact, but the editor then
   only offers the columns that are shown.
-- Sharing works inside a network. Colleagues outside of it need a VPN.
 
-**Ideas for later**: an installer without Node and Python, maps, a message when a number leaves its
-usual range, dashboards that show every colleague only their own rows, exporting results to Notion.
+**Ideas for later**: an installer without Node and Python, signing in with the account of the
+company, working on the same dashboard with several people, exporting results to Notion.
 
 ## Contributing
 
@@ -540,7 +613,7 @@ short version:
 git clone https://github.com/jahirulanik/pandexai && cd pandexai
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-pytest            # 950 tests. With pytest-xdist, "pytest -n 4" is much faster
+pytest            # about 1,100 tests. With pytest-xdist, "pytest -n 4" is much faster
 ruff check scripts tests tools
 ```
 
@@ -550,4 +623,6 @@ group beyond gender / yes-no / true-false.
 
 ## License
 
-MIT
+MIT. The maps are made from [Natural Earth](https://www.naturalearthdata.com) (public domain), and the
+names and positions of towns from [GeoNames](https://www.geonames.org)
+([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).

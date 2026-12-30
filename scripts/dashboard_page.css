@@ -222,6 +222,8 @@ td.barred { background: linear-gradient(color-mix(in srgb, var(--accent) 16%, tr
 .matrix .sum { font-weight: 600; color: var(--ink); }
 .ringed { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 24px; }
 .ringed .ring { overflow: visible; }
+.ringed.tight { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 12px; }
+.ringed.tight table { width: 100%; }
 .text .words { margin: 0; max-width: 90ch; font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; }
 .tile.text { justify-content: center; }
 .tile.text .head { margin: 0; min-height: 0; }
@@ -301,3 +303,17 @@ select { background: var(--page); }
   .tile { break-inside: avoid; }
   .scroll { max-height: none; }
 }
+
+/* A single chart that belongs to something else, such as the answer to a question. */
+.bare .top, .bare .pages, .bare .filters, .bare footer { display: none; }
+.bare { padding: 2px; background: none; }
+
+.map { overflow: hidden; border-radius: 8px; background: color-mix(in srgb, var(--accent) 3%, var(--surface)); }
+.map .land { fill: color-mix(in srgb, var(--ink) 7%, var(--surface)); stroke: var(--surface); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.map .land.empty { fill: color-mix(in srgb, var(--ink) 13%, var(--surface)); }
+.map .borders { fill: none; stroke: var(--surface); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.map .shape { stroke: var(--surface); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.map .point { fill: var(--accent); fill-opacity: 0.72; stroke: var(--surface); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+.map .halo { paint-order: stroke; stroke: var(--surface); stroke-width: 3px; vector-effect: non-scaling-stroke; }
+.ramp { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.ramp i { width: 130px; height: 8px; border-radius: 4px; }

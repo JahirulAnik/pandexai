@@ -158,7 +158,7 @@ def test_a_database_is_connected_once(sources, database):
         assert SECRET not in f.read()
 
     source = {"kind": "database", "connection": connected["id"], "schema": "shop", "table": "orders"}
-    assert sources.look({"source": source})["tables"] == [{"name": "orders", "columns": ["id", "code", "amount"], "rows": [[1, "007", 1.5], [2, None, 2], [3, "a,b", 3]]}]
+    assert sources.look({"source": source})["tables"] == [{"name": "orders", "columns": ["id", "code", "amount"], "kinds": ["number", "text", "number"], "rows": [[1, "007", 1.5], [2, None, 2], [3, "a,b", 3]]}]
     file = sources.add({"source": source, "name": "orders"})["id"]
     assert sources.refresh(file)["row_count"] == 3 and sources.public()[file]["from"] == "orders in shop"
     query = sources.add({"source": {"kind": "database", "connection": connected["id"], "query": "select sum(amount) as total from shop.orders", "limit": 5}, "name": "total"})["id"]

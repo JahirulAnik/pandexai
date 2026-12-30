@@ -72,6 +72,7 @@ jobs:
           curl -sf -H "Cookie: pandexai_$PORT=$KEY" "http://127.0.0.1:$PORT/api/sql" | grep '"worksheets"'
           printf 'region,amount\nNorth,5\nSouth,7\n' > sales.csv
           curl -sf -H "Cookie: pandexai_$PORT=$KEY" -H "X-Pandexai: app" -d '{"query": "select sum(amount) as total from sales"}' "http://127.0.0.1:$PORT/api/sql/run" | grep '\[\[12\]\]'
+          curl -sf -H "Cookie: pandexai_$PORT=$KEY" -H "X-Pandexai: app" -d '{"file": "sales.csv", "what": "total amount", "per": null, "test": "below", "limit": 20}' "http://127.0.0.1:$PORT/api/alerts/keep" | grep '"rings": true'
           test "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/api/state")" = 403
           test "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/api/chat")" = 403
           ls "Start PandexAI"*

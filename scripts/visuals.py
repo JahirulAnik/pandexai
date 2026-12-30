@@ -13,14 +13,14 @@ MAX_PACKED_ROWS = 200_000
 MAX_SERIES = 5
 BLANK = "(blank)"
 # What can be written after a visual, and isn't there unless somebody writes it.
-NOTHING_MORE = {"top": None, "unit": None, "size": None, "versus": None, "run": None, "change": False, "smooth": None, "goal": None}
+NOTHING_MORE = {"top": None, "unit": None, "size": None, "versus": None, "against": None, "run": None, "change": False, "smooth": None, "goal": None}
 EPOCH = pd.Timestamp("1970-01-01")
 
 VISUAL_HELP = (
     "Visuals look like: total amount | number of rows | average price by region | total amount by month | "
     "total amount by month and region | total amount by customer top 10 | total profit / total amount by month in % | "
     "(total sales - total cost) / total sales in % | total amount by month vs last year | total amount by month running within the year | "
-    "table of total amount, number of rows by region | scatter of total sales, total profit by customer | spread of amount"
+    "table of total amount, number of rows by region | map of total amount by country | scatter of total sales, total profit by customer | spread of amount"
 )
 AGGREGATES = {
     "total": "total", "sum of": "total", "sum": "total", "average": "average", "mean": "average",
@@ -30,7 +30,7 @@ AGGREGATE = re.compile(rf"({'|'.join(sorted(AGGREGATES, key=len, reverse=True))}
 TYPES = {
     "line": "line", "lines": "line", "area": "area", "columns": "columns", "column": "columns", "bars": "bars", "bar": "bars", "stacked": "stacked",
     "share": "share", "donut": "donut", "doughnut": "donut", "pie": "donut", "treemap": "treemap", "funnel": "funnel", "waterfall": "waterfall",
-    "heatmap": "heatmap", "matrix": "matrix", "table": "table", "card": "card",
+    "heatmap": "heatmap", "matrix": "matrix", "table": "table", "card": "card", "map": "map",
 }
 SIZES = ("narrow", "half", "wide", "full")
 ADDITIVE = {"total", "rows"}
@@ -44,7 +44,7 @@ PARTS_OF = {"ratio": ("top", "bottom"), "plus": ("a", "b"), "minus": ("a", "b"),
 TOTAL_WORDS = [
     "revenue", "sales", "turnover", "umsatz", "amount", "total", "profit", "income", "cost", "fare", "freight",
     "quantity", "qty", "units", "sold", "spend", "spent", "expenses", "budget", "paid", "payment", "tax", "count", "orders",
-    "visits", "visitors", "clicks", "views", "sessions", "hours", "downloads", "calls",
+    "visits", "visitors", "clicks", "views", "sessions", "hours", "downloads", "calls", "rows",
 ]
 AVERAGE_WORDS = {
     "age", "average", "avg", "discount", "distance", "duration", "grade", "height", "index", "length", "margin", "mean",
@@ -127,6 +127,17 @@ def _listing(columns):
     return ", ".join(str(c) for c in columns)
 
 
+def _take(text, table, columns=None):
+    """take_column for one table, or for several that are linked (model.py)."""
+    return table.take(text, take_column, columns) if hasattr(table, "take_table") else take_column(text, table.columns if columns is None else columns)
+
+
+def _take_table(text, table):
+    """The table in "number of rows in customers", if there are several. "in €" is a unit."""
+    match = re.match(r"(?:in|of|from)\s+(.+)", text, re.IGNORECASE)
+    return table.take_table(match[1], take_column) if match and hasattr(table, "take_table") else None
+
+
 def read_measure(text, table):
     """Takes "total amount" or "(total sales - total cost) / total sales" off the front. Returns (measure, rest)."""
     return _read_chain(text, table, r"\+|-|\u2212|plus\b|minus\b", lambda t, _table: _read_chain(t, table, r"/|\*|\u00d7|times\b|divided by\b", _read_single))
@@ -153,12 +164,16 @@ def _read_single(text, table):
         return {"kind": "number", "value": float(match[1]) / (100 if match[2] else 1)}, match[3]
     if match := re.match(r"(?:number|count) of rows\b\s*(.*)", text, re.IGNORECASE):
         measure, rest = {"kind": "rows"}, match[1]
+        if found := _take_table(rest, table):
+            measure["table"], rest = found
+    elif (match := re.match(r"(?:number|count) (of\s+.+)", text, re.IGNORECASE)) and (found := _take_table(match[1], table)):
+        measure, rest = {"kind": "rows", "table": found[0]}, found[1]
     elif match := re.match(r"number of (?:different|distinct|unique)\s+(.+)", text, re.IGNORECASE):
-        found = take_column(match[1], table.columns)
+        found = _take(match[1], table)
         if found is None:
             raise ValueError(f"'{match[1]}' doesn't start with a column. The columns are: {_listing(table.columns)}.")
         measure, rest = {"kind": "different", "column": found[0]}, found[1]
-    elif (match := AGGREGATE.match(text)) and (found := take_column(match[2], table.columns)):
+    elif (match := AGGREGATE.match(text)) and (found := _take(match[2], table)):
         column, rest = found
         if not pd.api.types.is_numeric_dtype(table[column]):
             raise ValueError(
@@ -175,7 +190,9 @@ def _read_single(text, table):
 
 def read_dimension(text, table, dates):
     """Takes "region", "month" or "month of ship_date" off the front. Returns (dimension, rest)."""
-    if found := take_column(text, table.columns):
+    found = _take(text, table)
+    # "by month" means the time, even if another table has a column with this name.
+    if found and not (hasattr(table, "take_table") and table.owner[found[0]][0] and re.fullmatch("|".join([*UNITS, "date", "time"]), str(table.owner[found[0]][1]), re.IGNORECASE)):
         column, rest = found
         return ({"column": column, "unit": "auto"} if column in dates else {"column": column}), rest
     match = re.match(rf"({'|'.join(UNITS)}|date|time)s?\b\s*(.*)", text, re.IGNORECASE)
@@ -183,13 +200,15 @@ def read_dimension(text, table, dates):
         raise ValueError(f"'{text}' doesn't start with a column. The columns are: {_listing(table.columns)}.")
     if not dates:
         raise ValueError(f"There is no date column in this file, so nothing can be shown by {match[1]}.")
-    unit, rest, column = match[1].lower(), match[2], main_date(dates)
+    unit, rest, column, is_main = match[1].lower(), match[2], main_date(dates), hasattr(table, "take_table")
     if of := re.match(r"of\s+(.+)", rest, re.IGNORECASE):
-        found = take_column(of[1], dates)
+        found = _take(of[1], table, dates)
+        if found is None and is_main and (own := re.match(r"date\b\s*(.*)", of[1], re.IGNORECASE)):
+            return {"column": column, "unit": unit if unit in UNITS else "auto", "is_main": True}, own[1]
         if found is None:
             raise ValueError(f"'{of[1]}' doesn't start with a date column. The date columns are: {_listing(dates)}.")
-        column, rest = found
-    return {"column": column, "unit": unit if unit in UNITS else "auto"}, rest
+        (column, rest), is_main = found, False
+    return {"column": column, "unit": unit if unit in UNITS else "auto", **({"is_main": True} if is_main else {})}, rest
 
 
 def _is_additive(measure):
@@ -226,7 +245,7 @@ def read_visuals(texts, table, dates):
 
 
 def _read_spread(text, table, visual):
-    found = take_column(text, table.columns)
+    found = _take(text, table)
     if found is None or not pd.api.types.is_numeric_dtype(table[found[0]]) or pd.api.types.is_bool_dtype(table[found[0]]):
         raise ValueError(f"'{text}' doesn't start with a column that holds numbers. It is written like this: spread of amount")
     if len(table) > MAX_PACKED_ROWS:
@@ -242,20 +261,23 @@ def parse_visual(text, table, dates):
     text = text.strip()
     title, body = None, text
     if match := re.match(r"text:\s*(.+)", text, re.IGNORECASE):
-        return {"text": text, "title": None, "type": "text", "words": match[1], "measures": [], "by": [], **NOTHING_MORE}
+        return {**NOTHING_MORE, "text": text, "title": None, "type": "text", "words": match[1], "measures": [], "by": []}
     if match := re.match(r"([^:\"]+):\s+(.+)", text):  # not the colon in "Unnamed: 0"
         title, body = match[1].strip(), match[2]
     visual = {"text": text, "title": title, "by": [], **NOTHING_MORE}
 
     if match := re.match(r"(?:spread|distribution|histogram) of\s+(.+)", body, re.IGNORECASE):
-        return _read_spread(match[1], table, visual)
-    listed = re.match(r"(table|scatter) of\s+(.+)", body, re.IGNORECASE)
-    rest = listed[2] if listed else body
+        return _settled(_read_spread(match[1], table, visual), table)
+    listed = re.match(r"(table|scatter|map) of\s+(.+)", body, re.IGNORECASE)
+    rest, on_map = listed[2] if listed else body, bool(listed) and listed[1].lower() == "map"
+    listed = None if on_map else listed
     measure, rest = read_measure(rest, table)
     measures = [measure]
     while rest.startswith(",") and listed:
         measure, rest = read_measure(rest[1:].strip(), table)
         measures.append(measure)
+    if not listed and (found := _read_against(rest, table)):
+        visual["versus"], (visual["against"], rest) = "measure", found
 
     if match := re.match(r"by\s+(.+)", rest, re.IGNORECASE):
         dimension, rest = read_dimension(match[1], table, dates)
@@ -274,6 +296,8 @@ def parse_visual(text, table, dates):
             visual["change"], rest = True, match[1]
         elif match := re.match(r"(?:compared\s+(?:with|to)|versus|vs\.?)\s+(?:the\s+)?(?:last|previous|prior)\s+year\b\s*(.*)", rest, re.IGNORECASE):
             visual["versus"], rest = "year", match[1]
+        elif not visual["versus"] and (found := _read_against(rest, table)):
+            visual["versus"], (visual["against"], rest) = "measure", found
         elif match := re.match(r"running\b(?:\s+(within the year|per year))?\s*(.*)", rest, re.IGNORECASE):
             visual["run"], rest = "year" if match[1] else "all", match[2]
         elif match := re.match(r"smoothed(?:\s+over\s+(\d+))?\b\s*(.*)", rest, re.IGNORECASE):
@@ -290,9 +314,26 @@ def parse_visual(text, table, dates):
     if not all(map(_has_data, measures)):
         raise ValueError(f"'{text}' has nothing from the file in it. {VISUAL_HELP}")
     visual["measures"] = measures
-    visual["type"] = _pick_type(visual, listed[1].lower() if listed else wanted)
+    visual["type"] = _pick_type(visual, listed[1].lower() if listed else "map" if on_map else wanted)
+    if visual["type"] == "map":
+        places_of(visual["by"][0]["column"], table)  # says so if there is nothing to show
     _check_comparison(visual, dates)
-    return visual
+    return _settled(visual, table)
+
+
+def _settled(visual, table):
+    return table.settle(visual, PARTS_OF) if hasattr(table, "settle") else visual
+
+
+def _read_against(text, table):
+    """"vs total target": another number to compare with. None if it is something else."""
+    match = re.match(r"(?:compared\s+(?:with|to)|versus|vs\.?)\s+(.+)", text, re.IGNORECASE)
+    if not match or re.match(r"(?:the\s+)?(?:last|previous|prior)\s+year\b", match[1], re.IGNORECASE):
+        return None
+    try:
+        return read_measure(match[1], table)
+    except ValueError:
+        return None
 
 
 def _check_comparison(visual, dates):
@@ -303,7 +344,9 @@ def _check_comparison(visual, dates):
         raise ValueError(f"'{text}' needs one thing after 'by', and that has to be a day, week, month, quarter or year, shown as a line, columns or a table.")
     if visual["run"] and not all(map(_is_additive, visual["measures"])):
         raise ValueError(f"'{text}' can't be a running total. Only totals and numbers of rows add up.")
-    if visual["versus"]:
+    if visual["versus"] == "measure" and (len(by) > 1 or kind not in ("card", "line", "columns", "bars")):
+        raise ValueError(f"'{text}' can compare two numbers as one number, a line, columns or bars, with at most one thing after 'by'. In a table they are listed: table of ..., ...")
+    if visual["versus"] == "year":
         if not dates:
             raise ValueError("There is no date column in this file, so nothing can be compared with last year.")
         if len(by) > 1 or kind not in ("card", "line", "columns", "bars", "table"):
@@ -342,16 +385,44 @@ def _pick_type(visual, wanted):
     possible = possible_types(by, additive)
     if wanted is None:
         return possible[0]
+    if wanted == "map":
+        if len(by) != 1 or times:
+            raise ValueError(f"'{text}' needs one thing after 'by' for a map, such as country, state or city. It is written like this: map of total sales by country")
+        return wanted
     if wanted not in possible:
         why = " Only totals and numbers of rows add up to a whole." if wanted in OF_A_WHOLE and not additive else ""
         raise ValueError(f"'{text}' can't be shown as {wanted}. It can be: {', '.join(sorted(possible))}.{why}")
     return wanted
 
 
+def places_of(column, table, is_wish=True):
+    """Where the values of a column are on the map. Positions in the file itself come first, then the names
+    of countries, regions and cities. If it is only a try, None says that they are no places."""
+    import places
+
+    whole = table.tables[table.owner[column][0]] if hasattr(table, "owner") and not hasattr(table, "belongs") else table.frame if hasattr(table, "belongs") else table
+    values = table[column].dropna()
+    labels = [cell_text(v) or str(v) for v in dict.fromkeys(values)]
+    if len(labels) > places.MOST_POINTS:
+        if is_wish:
+            raise ValueError(f"'{column}' has {len(labels):,} different values. A map can show {places.MOST_POINTS:,} at the most.")
+        return None
+    found, positions = None, places.position_columns(whole.columns)
+    if positions and column not in positions:
+        keys = whole[table.owner[column][1] if hasattr(table, "owner") and not hasattr(table, "belongs") else column].map(lambda v: cell_text(v) or str(v), na_action="ignore")
+        if (is_wish or places.hint_of(column)) and keys.notna().any():
+            found = places.from_positions(labels, keys, whole[positions[0]], whole[positions[1]])
+            found = found if found and len(found["places"]) >= len(labels) / 2 else None
+    found = found or (places.locate(labels, column, 0.01 if is_wish else 0.6) if is_wish or places.hint_of(column) else None)
+    if found is None and is_wish:
+        raise ValueError(f"None of the values in '{column}' is a country, a region or a city that PandexAI knows, such as {', '.join(labels[:4])}. Columns with latitude and longitude work too.")
+    return found
+
+
 def measure_label(measure):
     kind = measure["kind"]
     if kind == "rows":
-        return "number of rows"
+        return f"number of {_plural(pretty(measure['of']))}" if measure.get("of") else "number of rows"
     if kind == "number":
         return f"{measure['value']:.12g}"
     if kind in PARTS_OF:
@@ -360,6 +431,61 @@ def measure_label(measure):
         return f"{_in_brackets(first, kind, False)} {sign} {_in_brackets(second, kind, True)}"
     name = pretty(measure["column"])
     return f"number of different {_plural(name)}" if kind == "different" else f"{kind} {name}"
+
+
+def visual_line(visual, name=lambda column: column, rows="number of rows"):
+    """A chart as the line it is read from, the way the page writes it. name says what a column is called
+    where the line is going to be used."""
+    def quoted(column):
+        text = str(name(column))
+        return text if re.fullmatch(r"\w+", text) else f'"{text}"'
+
+    def of(measure):
+        kind = measure["kind"]
+        if kind in PARTS_OF:
+            sign = {"ratio": "/", "times": "*", "plus": "+", "minus": "-"}[kind]
+            return f"({of(measure[PARTS_OF[kind][0]])}) {sign} ({of(measure[PARTS_OF[kind][1]])})"
+        if kind == "number":
+            return f"{measure['value']:.12g}"
+        return rows if kind == "rows" else f"{'number of different' if kind == 'different' else kind} {quoted(measure['column'])}"
+
+    kind, by = visual["type"], visual["by"]
+    if kind == "text":
+        return visual["text"]
+    listed = kind in ("table", "scatter")
+    line = f"spread of {quoted(visual['measures'][0]['column'])}" if kind == "spread" else (f"{kind} of " if listed else "") + ", ".join(map(of, visual["measures"]))
+    if by:
+        line += " by " + " and ".join(f"{d['unit']} of {quoted(d['column'])}" if d.get("unit", "auto") != "auto" else quoted(d["column"]) for d in by)
+    line += f" top {visual['top']}" if visual["top"] else ""
+    line += f" as {kind}" if not listed and kind not in ("spread", "card") else ""
+    line += {"year": " running within the year", "all": " running"}.get(visual["run"], "")
+    line += f" smoothed over {visual['smooth']}" if visual["smooth"] else ""
+    line += f" vs {of(visual['against'])}" if visual["against"] else " vs last year" if visual["versus"] else ""
+    line += " as growth" if visual["change"] else ""
+    line += f" goal {visual['goal']:.12g}" if visual["goal"] is not None else ""
+    line += "".join(f" {word}{visual[part]}" for part, word in (("unit", "in "), ("size", "")) if visual[part])
+    return f"{visual['title']}: {line}" if visual["title"] else line
+
+
+def suggest_chart(table, dates):
+    """One chart for the answer to a question: over time if there is a date, otherwise a bar for each thing."""
+    kinds = sort_columns(table, dates)
+    numbers = [c for c in table.columns if c not in dates and pd.api.types.is_numeric_dtype(table[c]) and not pd.api.types.is_bool_dtype(table[c]) and not is_id_column(c)]
+    # In an answer with a few rows every number is an amount, unless it is what the rows are about.
+    amounts = [c for c in numbers if c in kinds["amounts"]] or [c for c in numbers if name_words(c) and name_words(c)[-1] not in CALENDAR_WORDS]
+    groups = [c for c in table.columns if c not in dates and c not in amounts and 1 < table[c].nunique()]
+    measure = f"{usual_measure(amounts[0])} {_quoted(amounts[0])}" if amounts else "number of rows"
+    if len(table) == 1 or not dates and not groups:
+        return measure
+    if dates and dates[main_date(dates)].nunique() > 1:
+        when = _quoted(main_date(dates))
+        split = next((c for c in groups if table[c].nunique() <= 8 and len(table) > dates[main_date(dates)].nunique()), None)
+        return f"{measure} by {when} and {_quoted(split)}" if split else f"{measure} by {when}"
+    if not groups:
+        return measure
+    first = max(groups, key=lambda c: table[c].nunique() * (1 if table[c].nunique() <= 60 else 0.01)) if len(groups) > 1 else groups[0]
+    second = next((c for c in groups if c != first and table[c].nunique() <= 8 and len(table) > table[first].nunique()), None)
+    return f"{measure} by {_quoted(first)}" + (f" and {_quoted(second)}" if second else f" top {20}" if table[first].nunique() > 24 else "")
 
 
 def _in_brackets(measure, inside, is_second):
@@ -429,11 +555,27 @@ def sort_columns(table, dates):
     return {"amounts": amounts, "categories": categories, "names": names}
 
 
+def counting_column(table):
+    """The column that says how many rows are behind each one, if a database has added them up before
+    (sums_query in sources.py). Then the number of rows is its total, and an average has to be divided by it."""
+    for column in table.columns:
+        values = table[column].dropna() if str(column).lower() == "rows" else ()
+        if len(values) and pd.api.types.is_numeric_dtype(values) and (values % 1 == 0).all() and (values >= 1).all():
+            return column
+    return None
+
+
 def suggest_dashboard(table, dates):
     """A sensible dashboard for data nobody has described: headline numbers, how the main
     amount develops, and what it is made of. Returns (visuals, filters) as text, in the same
     form the user or the AI would write them."""
-    kinds = sort_columns(table, dates)
+    counted = counting_column(table)
+    lent, owners = table.attrs.get("lent", ()), table.attrs.get("owners", {})
+    own = {str(owners[c][1]).lower() for c in owners if c in table.columns and c not in lent}
+    # The region of a customer would only repeat the region of the order.
+    skipped = {counted, *(c for c in lent if str(owners[c][1]).lower() in own)}
+    kinds = {kind: [c for c in columns if c not in skipped] for kind, columns in sort_columns(table, dates).items()}
+    each = f" / total {_quoted(counted)}" if counted is not None else ""
 
     leading = [*TOTAL_WORDS, "price", "salary", "rating", "score"]
 
@@ -444,19 +586,29 @@ def suggest_dashboard(table, dates):
         values = table[column].dropna()
         return pd.api.types.is_numeric_dtype(values), abs(values.nunique() - 5)
 
-    amounts = sorted(kinds["amounts"], key=importance)
-    categories = sorted((c for c in kinds["categories"] if table[c].nunique() > 1), key=readable)[:4]
+    # A price that is looked up in the list of products isn't an amount of an order.
+    amounts = sorted((c for c in kinds["amounts"] if c not in lent), key=importance)
+    categories = sorted((c for c in kinds["categories"] if table[c].nunique() > 1), key=readable)
     names = sorted(kinds["names"], key=lambda c: (
         not set(name_words(c)) & ENTITY_WORDS, is_id_column(c), not set(name_words(c)) & PLACE_WORDS))
-    measures = [f"{usual_measure(c)} {_quoted(c)}" for c in amounts]
-    main = measures[0] if measures else "number of rows"
+    # With the list of customers linked, their names say more than their numbers.
+    through = table.attrs.get("through", {})
+    names = [c for c in names if not (c in through and is_id_column(c) and any(
+        owners[n][0] == through[c] and not is_id_column(n) and table[n].nunique() >= 0.9 * table[c].nunique() for n in [*categories, *names] if n in lent))]
+    places, categories = [*categories, *names[:4]], categories[:4]
+    measures = [f"total {_quoted(c)}{each}" if each and usual_measure(c) == "average" else f"{usual_measure(c)} {_quoted(c)}" for c in amounts]
+    count = f"total {_quoted(counted)}" if counted is not None else "number of rows"
+    main = measures[0] if measures else count
 
     row_key = pick_row_key(table)
-    rows = "number of rows"
-    if row_key is not None and _things(row_key).lower() not in IDENTIFIER_WORDS:
+    rows = f"Number of rows: {count}" if counted is not None else count
+    if counted is None and row_key is not None and _things(row_key).lower() not in IDENTIFIER_WORDS:
         rows = f"{_things(row_key)}: number of rows"
-    visuals = [rows, *measures[:2]]
-    if main.startswith("total"):
+    visuals = [rows, *(f"Average {pretty(c)}: {m}" if each and m.endswith(each) else m for c, m in zip(amounts[:2], measures))]
+    if counted is not None:
+        if amounts and not main.endswith(each):
+            visuals.append(f"Average {pretty(amounts[0])}: {main}{each}")
+    elif main.startswith("total"):
         visuals.append(f"average {_quoted(amounts[0])}")
     others = [c for c in table.columns if is_id_column(c) and c != row_key and table[c].nunique() > 1]
     if others:
@@ -465,14 +617,20 @@ def suggest_dashboard(table, dates):
     when = _quoted(main_date(dates)) if dates else None
     if when:
         visuals.append(f"{main} by {when}")
-    visuals += [f"{main} by {_quoted(c)}" for c in categories[:2]]
-    visuals += [f"{main} by {_quoted(c)} top 10" for c in names[:2]]
+    from places import hint_of
+
+    # What is on the map doesn't need bars as well.
+    place = next((c for c in places if hint_of(c) and places_of(c, table, False)), None)
+    visuals += [f"{main} by {_quoted(c)}" for c in [c for c in categories if c != place][:2]]
+    visuals += [f"{main} by {_quoted(c)} top 10" for c in [c for c in names if c != place][:2]]
+    if place is not None:
+        visuals.append(f"map of {main} by {_quoted(place)}")
     if when and categories:
         visuals.append(f"{main} by {when} and {_quoted(categories[0])}")
     elif len(categories) > 1:
         visuals.append(f"{main} by {_quoted(categories[0])} and {_quoted(categories[1])}")
     if categories and measures:
-        visuals.append(f"table of {', '.join([*measures[:3], 'number of rows'])} by {_quoted(categories[0])}")
+        visuals.append(f"table of {', '.join([*measures[:3], count])} by {_quoted(categories[0])}")
     filters = [*categories, *(c for c in names if table[c].nunique() <= 50)][:4]
     return visuals, [str(c) for c in filters]
 
@@ -498,8 +656,10 @@ def _in_order(column, values):
 
 def evaluate(table, dates, measure, groups):
     """A measure for every group, calculated from the rows themselves. groups holds one
-    column of keys per dimension, or nothing for the whole table."""
+    column of keys per dimension, or nothing for the whole table. Of several tables, each number
+    is counted in the rows of its own one."""
     keys = groups or [pd.Series("all", index=table.index)]
+    rows = table.counted(measure) if hasattr(table, "counted") else table
     if measure["kind"] == "ratio":
         top, bottom = (evaluate(table, dates, measure[part], groups) for part in ("top", "bottom"))
         return (top / bottom.where(bottom != 0)).dropna()
@@ -512,10 +672,10 @@ def evaluate(table, dates, measure, groups):
         a, b = a.reindex(index).fillna(0), b.reindex(index).fillna(0)
         return a + b if measure["kind"] == "plus" else a - b
     if measure["kind"] in ("rows", "number"):
-        size = table.groupby(keys, observed=True).size()
+        size = rows.groupby(keys, observed=True).size()
         return size if measure["kind"] == "rows" else pd.Series(measure["value"], index=size.index)
-    column = dates.get(measure["column"], table[measure["column"]]) if measure["kind"] == "different" else (
-        table[measure["column"]].astype(float))
+    column = dates.get(measure["column"], table[measure["column"]])[rows.index] if measure["kind"] == "different" else (
+        rows[measure["column"]].astype(float))
     grouped = column.groupby(keys, observed=True)
     result = {
         "total": lambda: grouped.sum(min_count=1), "average": grouped.mean, "lowest": grouped.min,
@@ -530,6 +690,10 @@ def _columns_of(measure):
     return [] if measure["kind"] in ("rows", "number") else [(measure["kind"], measure["column"])]
 
 
+def _measures_of(visual):
+    return [*visual["measures"], *([visual["against"]] if visual["against"] else [])]
+
+
 def _short(number):
     return float(f"{number:.12g}")
 
@@ -539,8 +703,9 @@ def pack(table, dates, visuals, filters, only_shown=False):
     ones: the categories, days and amounts of every row. Rows that only differ in amounts
     are put together if there are too many, with their sums, counts and extremes, which is
     still exact for every measure. only_shown leaves out every column no visual needs."""
-    main = page_date(visuals, dates)
-    needed = [c for v in visuals for m in v["measures"] for c in _columns_of(m)]
+    several = hasattr(table, "belongs")  # the rows of several tables, see model.py
+    main = table.date if several and table.date else page_date(visuals, dates)
+    needed = [c for v in visuals for m in _measures_of(v) for c in _columns_of(m)]
     dimensions = [
         *([main] if main is not None else []), *filters, *(d["column"] for v in visuals for d in v["by"]),
         *(column for kind, column in needed if kind == "different"),
@@ -551,20 +716,61 @@ def pack(table, dates, visuals, filters, only_shown=False):
     # A code like 0 and 1 is a category, but its average is a share, so it is offered as both.
     more_amounts = [c for c in table.columns if c in kinds["amounts"] or (
         c in kinds["categories"] and pd.api.types.is_numeric_dtype(table[c]) and not pd.api.types.is_bool_dtype(table[c]))]
+    # What was only looked up in another table is an amount of that one. Here it would be counted many times.
+    lent = [c for c in table.columns if table.owner_of(c) not in table.tables] if several else table.attrs.get("lent", ())
+    more_amounts = [c for c in more_amounts if c not in lent]
 
     if not only_shown and len(table) <= MAX_PACKED_ROWS:
         dimensions, amounts = [*dimensions, *offered], [*amounts, *more_amounts]
     lines = _pack_lines(table, dates, list(dict.fromkeys(dimensions)), list(dict.fromkeys(amounts)), _splitters(visuals))
     data = {**lines, "date": None, "filters": [_position(lines["dims"], c) for c in filters]}
-    data["visuals"] = [_describe_visual(v, dates, lines) for v in visuals]
+    data["visuals"] = [_describe_visual(v, dates, lines, table) for v in visuals]
+    maps = _maps(table, visuals, lines["dims"], only_shown)
+    if maps:
+        data["maps"] = maps
+    if several:
+        data["tables"] = [{**entry, "lines": count} for entry, count in zip(_describe_tables(table, dates), data.pop("lines"))]
+        if table.date_label:  # the only date that a chart uses keeps its name
+            next(d for d in data["dims"] if d["name"] == str(main))["label"] = _capital(pretty(table.date_label))
     if main is not None and dates[main].notna().any():
-        days = pd.Series(sorted(dates[main].dropna().unique()))
-        gap = days.diff().quantile(0.9) if len(days) > 1 else pd.Timedelta(0)
-        data["date"] = _position(lines["dims"], main)
-        data["unit"] = trend_unit(dates[main])
-        data["days"] = [(day - EPOCH).days for day in (days.iloc[0], days.iloc[-1])]
-        data["usualGap"] = gap / pd.Timedelta(days=1)
+        own = dates[main][table.belongs == 0] if several and dates[main][table.belongs == 0].notna().any() else dates[main]
+        data.update(date=_position(lines["dims"], main), unit=trend_unit(own), **_span_of(own))
     return data
+
+
+def _maps(table, visuals, dims, only_shown):
+    """The drawings behind the maps, by the number of the column. The editor can also show two more columns
+    whose names sound like places."""
+    import places
+
+    wanted, found = [v["by"][0]["column"] for v in visuals if v["type"] == "map"], {}
+    offered = [] if only_shown else [d["name"] for d in dims if d["type"] == "category" and d["name"] not in map(str, wanted) and len(d["values"]) > 1 and places.hint_of(d["name"])][:2]
+    names = {str(c): c for c in table.columns}
+    for column in dict.fromkeys([*map(str, wanted), *offered]):
+        located, number = places_of(names[column], table, column not in offered), _position(dims, column)
+        if located:
+            found[str(number)] = places.draw(located, dims[number]["values"])
+    return found
+
+
+def _span_of(dates):
+    """The first and the last day, and how far apart the days usually are."""
+    days = pd.Series(sorted(dates.dropna().unique()))
+    gap = days.diff().quantile(0.9) if len(days) > 1 else pd.Timedelta(0)
+    return {"days": [(day - EPOCH).days for day in (days.iloc[0], days.iloc[-1])], "usualGap": gap / pd.Timedelta(days=1)}
+
+
+def _describe_tables(table, dates):
+    """For the page: which lines belong to which table, and whether a date filter means them."""
+    found = []
+    for t in table.tables:
+        rows, name = table.belongs == t, table.model.names[t]
+        own = dates[table.date][rows] if table.date and table.model.table_dates[t] else None
+        span = _span_of(own) if own is not None and own.notna().any() else None
+        found.append({
+            "name": name, "label": _capital(pretty(name)), "rowCount": int(rows.sum()), "dated": own is not None, "usualGap": span["usualGap"] if span else 0,
+            "date": _capital(pretty(table.model.main_date_of(t))) if own is not None else None})
+    return found
 
 
 def _position(entries, column):
@@ -582,9 +788,9 @@ def _splitters(visuals):
 
 
 def _pack_lines(table, dates, dimensions, amounts, splitters):
-    keys, dims = {}, []
+    keys, dims, several = {}, [], hasattr(table, "belongs")
     for i, column in enumerate(dimensions):
-        entry = {"name": str(column), "label": _capital(pretty(column))}
+        entry = {"name": str(column), "label": _label_of(column, table), **_origin_of(column, table)}
         if column in dates:
             keys[f"d{i}"] = (dates[column] - EPOCH).dt.days
             dims.append({**entry, "type": "date", "unit": trend_unit(dates[column])})
@@ -592,19 +798,30 @@ def _pack_lines(table, dates, dimensions, amounts, splitters):
         values, ordered = _in_order(column, list(table[column].dropna().unique()))
         labels = [cell_text(v) or str(v) for v in values]
         codes = table[column].map({v: code for code, v in enumerate(values)})
-        blank = len(values) if codes.isna().any() else None
+        known = table.knows(column) if several else pd.Series(True, index=table.index)
+        blank = len(values) if codes[known].isna().any() else None
         codes = codes.fillna(len(values)).astype(int)
-        keys[f"d{i}"] = codes
+        keys[f"d{i}"] = codes.astype("Int64").where(known) if several else codes
         dims.append({
             **entry, "type": "category", "values": labels if blank is None else [*labels, BLANK], "blank": blank,
-            "ordered": ordered, "series": _series(codes, table[splitters[column]] if column in splitters else None),
+            "ordered": ordered, "series": _series(codes[known], table[splitters[column]][known] if column in splitters else None),
         })
 
-    frame = pd.DataFrame({**keys, **{f"a{i}": table[c].astype(float) for i, c in enumerate(amounts)}}, index=table.index)
+    def amount(column):
+        values = table[column].astype(float)
+        return values.where(table.belongs == table.owner_of(column)) if several else values
+
+    frame = pd.DataFrame({**keys, **{f"a{i}": amount(c) for i, c in enumerate(amounts)}}, index=table.index)
     result = {
         "dims": dims, "step": "day",
-        "amounts": [{"name": str(c), "label": _capital(pretty(c)), "usual": usual_measure(c)} for c in amounts],
+        "amounts": [{"name": str(c), "label": _label_of(c, table), "usual": usual_measure(c)} for c in amounts],
     }
+    if several:
+        frame.insert(0, "t", table.belongs)
+        for entry, column in zip(dims, dimensions):
+            entry["tables"] = [i for i, t in enumerate(table.tables) if table.knows(column)[table.belongs == t].any()]
+        for entry, column in zip(result["amounts"], amounts):
+            entry["table"] = table.tables.index(table.owner_of(column))
     if len(frame) <= MAX_PACKED_ROWS:
         result["counts"] = None  # every line is one row
         lines = frame
@@ -614,13 +831,34 @@ def _pack_lines(table, dates, dimensions, amounts, splitters):
         lines = _pack_together(frame, table, dates, dimensions, result)
     for i, entry in enumerate(dims):
         entry["codes"] = [None if pd.isna(c) else int(c) for c in lines[f"d{i}"]]
+    if several:
+        counts = lines["t"].value_counts()
+        result["lines"] = [int(counts.get(t, 0)) for t in table.tables]
     return result
+
+
+def _origin_of(column, table):
+    """With linked tables, the one that a column is from, so that the editor can list them by table."""
+    if hasattr(table, "model"):
+        owner = table.owner_of(column)
+        return {"of": _capital(pretty(table.model.names[owner or 0]))}
+    owner = table.attrs.get("owners", {}).get(column)
+    return {"of": _capital(pretty(owner[0]))} if owner else {}
+
+
+def _label_of(column, table):
+    """"customers.region" reads "Region (customers)"."""
+    owner = table.model.owner.get(column) if hasattr(table, "model") else table.attrs.get("owners", {}).get(column)
+    if owner and str(column) != str(owner[1]):
+        name = table.model.names[owner[0]] if hasattr(table, "model") else owner[0]
+        return f"{_capital(pretty(owner[1]))} ({pretty(name)})"
+    return _capital(pretty(column))
 
 
 def _pack_together(frame, table, dates, dimensions, result):
     """One line per combination of categories and days. Days become months if that is still
     too much."""
-    keys = [c for c in frame.columns if c.startswith("d")] or [pd.Series(0, index=frame.index)]
+    keys = [c for c in frame.columns if c.startswith("d") or c == "t"] or [pd.Series(0, index=frame.index)]
     groups = frame.groupby(keys, dropna=False, sort=True)
     if groups.ngroups > MAX_PACKED_ROWS and dates:
         for i, column in enumerate(dimensions):
@@ -653,26 +891,39 @@ def _series(codes, amount):
     return sorted(int(c) for c in sizes.head(MAX_SERIES).index)
 
 
-def _describe_visual(visual, dates, lines):
+def _describe_visual(visual, dates, lines, table):
     def measure_of(measure):
         if measure["kind"] in PARTS_OF:
             return {"kind": measure["kind"], **{part: measure_of(measure[part]) for part in PARTS_OF[measure["kind"]]}}
         if measure["kind"] == "number":
             return dict(measure)
+        own = {"table": table.tables.index(measure["table"])} if hasattr(table, "belongs") else {}
         if measure["kind"] == "different":
-            return {"kind": "different", "dim": _position(lines["dims"], measure["column"])}
+            return {"kind": "different", "dim": _position(lines["dims"], measure["column"]), **own}
         if measure["kind"] == "rows":
-            return {"kind": "rows"}
-        return {"kind": measure["kind"], "amount": _position(lines["amounts"], measure["column"])}
+            return {"kind": "rows", **own}
+        return {"kind": measure["kind"], "amount": _position(lines["amounts"], measure["column"]), **own}
 
     by = [{"dim": _position(lines["dims"], d["column"])} for d in visual["by"]]
     for entry, dimension in zip(by, visual["by"]):
         if "unit" in dimension:
-            entry["unit"] = trend_unit(dates[dimension["column"]]) if dimension["unit"] == "auto" else dimension["unit"]
+            entry["unit"] = trend_unit(_dates_for(visual, dimension, table, dates)) if dimension["unit"] == "auto" else dimension["unit"]
     return {
-        "type": visual["type"], "title": visual["title"], "measures": [measure_of(m) for m in visual["measures"]],
-        "by": by, "page": visual.get("page", 0), **{name: visual[name] for name in NOTHING_MORE}, **({"words": visual["words"]} if "words" in visual else {}),
+        **{name: visual[name] for name in NOTHING_MORE}, "type": visual["type"], "title": visual["title"], "measures": [measure_of(m) for m in visual["measures"]],
+        "by": by, "page": visual.get("page", 0), "against": measure_of(visual["against"]) if visual["against"] else None, **({"words": visual["words"]} if "words" in visual else {}),
     }
+
+
+def _dates_for(visual, dimension, table, dates):
+    """The dates of the table that a chart is about. The others may go on for longer."""
+    days = dates[dimension["column"]]
+    return days[table.belongs == _tables_of(visual["measures"][0])[0]] if hasattr(table, "belongs") else days
+
+
+def _tables_of(measure):
+    if measure["kind"] in PARTS_OF:
+        return sorted({t for part in PARTS_OF[measure["kind"]] for t in _tables_of(measure[part])})
+    return [measure["table"]] if "table" in measure else []
 
 
 # ---------------------------------------------------------------- facts for the AI
@@ -759,10 +1010,20 @@ def tidy_facts(value):
 def visual_facts(visual, table, dates, main=None):
     """The main numbers of a visual, calculated from the data and not from the page, so the
     AI can say what the dashboard shows."""
-    facts, main = {"visual": visual["text"], "shown_as": visual["type"]}, main or (main_date(dates) if dates else None)
+    facts = {"visual": visual["text"], "shown_as": visual["type"]}
     if visual["type"] == "text":
         return facts
+    if hasattr(table, "belongs"):
+        main = table.date or main
+        table, dates = table.part({t for m in _measures_of(visual) for t in _tables_of(m)})
+    if main not in dates:
+        main = main_date(dates) if dates else None
     measure, by = visual["measures"][0], visual["by"]
+    if visual["versus"] == "measure":
+        plain = {**visual, "versus": None, "against": None}
+        return {
+            **visual_facts(plain, table, dates, main), "compared_with": measure_label(visual["against"]),
+            "that_one": {k: v for k, v in visual_facts({**plain, "measures": [visual["against"]]}, table, dates, main).items() if k not in ("visual", "shown_as")}}
     if visual["type"] == "spread":
         values = table[measure["column"]].dropna()
         return {**facts, "filled": len(values), "lowest": values.min(), "quarter_below": values.quantile(0.25), "middle": values.median(), "quarter_above": values.quantile(0.75), "highest": values.max()}
@@ -779,6 +1040,8 @@ def visual_facts(visual, table, dates, main=None):
             value, old = (series.iloc[0] if len(series) else None for series in (value, old))
             return {**facts, "value": value, "a_year_before": old, "percent_change": round((value - old) / abs(old) * 100, 2) if value is not None and old else None}
         facts["a_year_before"] = {_named(k): v for k, v in old.sort_values(ascending=False).head(10).items()}
+    if visual["type"] == "map" and (lost := places_of(by[0]["column"], table)["missing"]):
+        facts["places_not_found"] = lost[:20]
     if not by:
         whole = evaluate(table, dates, measure, [])
         facts["value"] = whole.iloc[0] if len(whole) else None

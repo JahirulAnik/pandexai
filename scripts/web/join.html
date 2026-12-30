@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{COMPANY}} dashboards</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/team.css">
+</head>
+<body class="alone">
+<main class="card">
+  <img src="/icon.svg" alt="" width="56" height="56">
+  <h1>Welcome, {{NAME}}</h1>
+  <p>Choose a password for the dashboards of {{COMPANY}}. Next time you sign in with your name and this password.</p>
+  <form method="post" action="/join/{{TOKEN}}">
+    <input type="hidden" name="username" autocomplete="username" value="{{NAME}}">
+    <div class="field">
+      <label for="password">New password</label>
+      <input type="password" id="password" name="password" autocomplete="new-password" minlength="8" required autofocus aria-describedby="problem">
+      <p class="problem" id="problem" role="alert">{{PROBLEM}}</p>
+    </div>
+    <button class="button main">Open the dashboards</button>
+  </form>
+</main>
+</body>
+</html>

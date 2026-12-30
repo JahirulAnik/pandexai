@@ -4,6 +4,7 @@
 .card p { margin-top: 8px; color: var(--ink-2); }
 .card form { display: grid; gap: 18px; margin-top: 24px; }
 .card .button { min-height: 44px; }
+.card > .button { width: 100%; margin-top: 24px; }
 .card .problem { margin: 0; color: var(--bad); font-size: 14px; }
 .card .problem:empty { display: none; }
 .card code { padding: 1px 6px; border-radius: 5px; background: var(--band); font: 13.5px/1.5 ui-monospace, Consolas, monospace; }
@@ -14,12 +15,12 @@
 .company { display: flex; align-items: center; gap: 12px; font-size: 17px; font-weight: 600; }
 .company img { width: 34px; height: 34px; border-radius: 9px; object-fit: contain; background: oklch(0.995 0.003 160); }
 .team nav { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; }
-.team nav a { padding: 7px 13px; border-radius: 9px; color: var(--on-side-2); text-decoration: none; transition: background-color 120ms; }
-.team nav a[aria-current] { background: var(--side-2); color: var(--on-side); font-weight: 500; }
+.team nav :is(a, button) { padding: 7px 13px; border: 0; border-radius: 9px; background: none; color: var(--on-side-2); text-decoration: none; cursor: pointer; transition: background-color 120ms; }
+.team nav [aria-current] { background: var(--side-2); color: var(--on-side); font-weight: 500; }
 .team .state { color: var(--on-side-2); font-size: 14px; }
 .team iframe { flex: 1; width: 100%; border: 0; background: var(--desk); }
 .news { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 9px 20px; background: var(--accent-soft); }
 .news .button { min-height: 32px; padding: 4px 12px; }
 .none { display: grid; place-content: center; justify-items: center; gap: 12px; flex: 1; padding: 24px; text-align: center; }
 .none p { max-width: 46ch; color: var(--ink-2); }
-@media (hover: hover) { .team nav a:hover { background: var(--side-2); color: var(--on-side); } }
+@media (hover: hover) { .team nav :is(a, button):hover { background: var(--side-2); color: var(--on-side); } }

@@ -9,20 +9,29 @@ In the app, the user can:
 - add data from elsewhere ("Add data"): a web address, a table on a web page, Google Sheets, a
   link from OneDrive, SharePoint or Dropbox, a whole folder, something they copied, or a
   database (Snowflake, SQL Server, PostgreSQL, MySQL, others through ODBC). It can be fetched
-  again with one click or by itself. Never ask for the password of a database here: the user
-  types it into the app.
+  again with one click or by itself. A table that is too big to fetch is added up in the
+  database, and only the sums come here. Never ask for the password of a database here: the
+  user types it into the app.
+- put a table into a connected database, also Snowflake, for other programs ("Put it in a
+  database"), and let it follow the file. This is the only place where PandexAI writes to one.
 - clean, combine, check, compare, analyze and calculate, with the options as simple choices,
   and read the result in plain words
 - prepare a table step by step ("Prepare"), with a menu on every column and formulas like in
   Excel. The steps are done again by themselves when the file changes.
 - ask questions in SQL ("SQL"), about the files or a connected database, with worksheets, a
-  history, and answers that can be saved as files
+  history, and answers that can be saved as files, or shown as a chart and put on a dashboard
+- link tables that belong together ("Linked tables"), so that a dashboard about the orders
+  can also use the customers and the products
+- be told when a number gets too high, too low or unusual ("Alerts"): on the computer, by mail,
+  or in a chat such as Slack or Teams
 - say what they want in a chat ("Ask") instead. The AI in it is chosen there: Claude with the
   user's own key, or a free model on this computer. Never ask for that key here, and never
   type it in for them: the user pastes it into the app.
-- make dashboards, change them, and share them with colleagues in the same network through
-  one address and a password. Shared dashboards show new numbers by themselves when a file
-  changes.
+- make dashboards, also with maps, change them, and share them with colleagues ("Team"):
+  with one password for everybody, or with an invitation for each person, who then may only
+  see their own rows. Shared dashboards show new numbers by themselves when a file changes.
+- reach colleagues outside of the network: with locked files in a shared folder or on the
+  company's web space, or with an address on the internet that leads to this computer
 - set the company's name, color and logo once, for every new dashboard
 
 It works in one folder: the project folder, unless another one is given. Everything the
@@ -49,7 +58,9 @@ NEVER modified.
    - closed: only with --stop. false means that it wasn't open.
 3. Tell the user in one or two sentences that it is open, and what they can do there. If
    they want colleagues to see a dashboard, point them to "Team" in the app.
-4. It closes by itself when nobody has used it for an hour, unless dashboards are shared.
+4. It closes by itself when nobody has used it for an hour, unless dashboards are shared or
+   the user has turned on "Keep PandexAI running" in the settings. Then it also starts
+   together with the computer, and goes on fetching data and watching the alerts.
 
 ## Example
 
