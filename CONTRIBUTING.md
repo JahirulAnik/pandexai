@@ -285,12 +285,14 @@ Mistakes we have already made, so you do not have to:
 
 `.github/workflows/release.yml` runs when a `v*.*.*` tag is pushed: it verifies the tag
 equals the `package.json` version, re-runs the full CI workflow, publishes to npm with
-provenance, and creates a GitHub Release with auto-generated notes.
+provenance unless this version is there already, and creates a GitHub Release. Its text is the
+part of the changelog about this version (`tools/release_notes.py`), and the plugin for Claude is
+attached to it.
 
 ### Releasing (maintainers)
 
-One-time setup: create an npm **Automation** token and add it as the `NPM_TOKEN`
-secret in a GitHub environment named `npm` (Settings -> Environments). Optionally add
+One-time setup, only if npm should get new versions from GitHub: create an npm **Automation**
+token and add it as the `NPM_TOKEN` secret in a GitHub environment named `npm` (Settings -> Environments). Optionally add
 required reviewers to that environment to gate publishes.
 
 Per release:
@@ -306,7 +308,8 @@ git tag v0.1.15
 git push origin main --tags
 ```
 
-The `Release` workflow does the rest. If it fails at the verify step, the tag and
+Without a token, run `npm login` and `npm publish` before you push the tag. The `Release`
+workflow does the rest. If it fails at the verify step, the tag and
 `package.json` disagree: delete the tag, fix, re-tag.
 
 ## Reporting bugs and proposing features

@@ -1,8 +1,9 @@
 name: Release
 
-# Publishes to npm when a version tag is pushed (e.g. `git tag v0.1.15 && git push --tags`).
-# The tag must match the version in package.json. Requires an `NPM_TOKEN` repository
-# secret (an npm "Automation" token) - see CONTRIBUTING.md "Releasing".
+# Makes a GitHub Release when a version tag is pushed (e.g. `git tag v0.1.15 && git push --tags`), and
+# publishes the version to npm if nobody has done that by hand before. The tag must match the version in
+# package.json. Only publishing from here needs an `NPM_TOKEN` secret (an npm "Automation" token) - see
+# CONTRIBUTING.md "Releasing".
 
 on:
   push:
@@ -30,7 +31,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   publish:
-    name: Publish to npm
+    name: Publish
     needs: test
     runs-on: ubuntu-latest
     environment: npm
@@ -40,13 +41,24 @@ jobs:
         with:
           node-version: "22"
           registry-url: https://registry.npmjs.org
-      - run: npm publish --provenance --access public
+      - name: Publish to npm, unless this version is there already
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          if curl -sf -o /dev/null "https://registry.npmjs.org/pandexai/$VERSION"; then
+            echo "pandexai $VERSION is on npm already."
+          else
+            npm publish --provenance --access public
+          fi
       - name: Build the plugin for the Claude app
         run: python3 tools/build_claude_plugin.py
+      - name: Take what is new from the changelog
+        run: python3 tools/release_notes.py "$VERSION" > release-notes.md
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          name: PandexAI ${{ env.VERSION }}
+          body_path: release-notes.md
           files: dist/pandexai-for-claude.zip
