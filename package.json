@@ -1,6 +1,6 @@
 {
   "name": "pandexai",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Get data from Excel, the web and databases, clean, prepare and check it, ask questions in your own words or in SQL, and turn it into dashboards for your team. Run npx pandexai app to open it, or npx pandexai init for Claude Code and similar tools.",
   "license": "MIT",
   "repository": {
