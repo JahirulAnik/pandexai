@@ -142,7 +142,7 @@ def database(sources, monkeypatch):
             raise Problem(str(e)) from e
 
     monkeypatch.setattr(Workspace, "ask", ask)
-    assert places.ENGINES.keys() == app_sources.ENGINES.keys()
+    assert places.ENGINES.keys() == {k for k, v in app_sources.ENGINES.items() if not v.get("program")}
     return seen
 
 

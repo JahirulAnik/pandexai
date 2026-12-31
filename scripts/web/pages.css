@@ -1,0 +1,65 @@
+/* The smaller pages: key figures, scheduled mails, versions, comments. */
+.column.wide { max-width: 980px; }
+.watched.figures li { grid-template-columns: 22px minmax(0, 1fr) 0 auto; }
+.watched.figures p { font: 400 14px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--ink-2); overflow-wrap: anywhere; }
+.watched.figures .unit { color: var(--ink-3); }
+
+.watched.figures p.words { font: inherit; }
+.watched.figures .doing { align-items: center; }
+.watched.figures .doing .switch { padding: 4px 8px 4px 0; }
+
+/* A mail on paper, before it is sent. */
+.letter { min-height: 420px; }
+.letter .report { padding-block: 26px 34px; }
+.letter dl { display: grid; gap: 5px; margin-block: 0; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
+.letter dl > div { display: grid; grid-template-columns: 74px minmax(0, 1fr); }
+.letter dt { color: var(--ink-3); }
+.letter dd { margin: 0; overflow-wrap: anywhere; }
+.letter dd b { font-weight: 600; }
+.letter .words { max-width: 72ch; margin-top: 20px; line-height: 1.55; }
+.letter .words .strong { font-weight: 600; }
+.letter .words .point { position: relative; padding-left: 18px; }
+.letter .words .point::before { content: ""; position: absolute; left: 4px; top: 0.72em; width: 5px; height: 5px; border-radius: 50%; background: var(--ink-3); }
+.attached { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+.attached li { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 8px 13px 8px 10px; border-radius: 9px; background: var(--band); font-size: 14px; overflow-wrap: anywhere; }
+.attached .icon { flex: none; width: 17px; height: 17px; color: var(--ink-2); }
+.file-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
+.panel textarea:not(.formula) { width: 100%; padding: 9px 11px; font: inherit; resize: vertical; }
+.panel form > .button { justify-content: center; }
+
+.trial { min-height: 480px; transition: opacity 160ms; }
+.trial.later { opacity: 0.55; }
+.trial iframe { display: block; width: calc(100% - 48px); height: 520px; border: 0; }
+textarea.formula { width: 100%; padding: 9px 11px; font: 400 14px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; resize: vertical; }
+.pieces { display: grid; gap: 8px; margin-top: -8px; padding: 10px; border-radius: 10px; background: var(--band); }
+.signs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.signs .button { grid-column: 1 / -1; min-height: 36px; }
+.sign { height: 34px; padding: 0; border: 1px solid var(--control); border-radius: 8px; background: var(--paper); color: var(--ink); font-size: 16px; line-height: 1; cursor: pointer; }
+@media (hover: hover) { .sign:hover { background: var(--press); } }
+
+/* Older versions, and what the columns mean. */
+.then { min-height: 420px; transition: opacity 160ms; }
+.then.later { opacity: 0.55; }
+.then .getting { padding: 30px 16px; color: var(--ink-3); }
+.times { display: grid; gap: 2px; max-height: 46dvh; margin: 0 -10px; overflow: auto; scrollbar-width: thin; }
+.times button { display: grid; gap: 1px; width: 100%; padding: 8px 10px; border: 0; border-radius: 9px; background: none; text-align: left; cursor: pointer; }
+.times button:disabled { cursor: default; }
+.times button[aria-pressed="true"] { background: var(--press); }
+.times b { font-weight: 600; }
+.times small { color: var(--ink-3); font-size: 13px; }
+@media (hover: hover) { .times button:not(:disabled):hover { background: var(--press); } }
+.explaining { max-width: 1100px; }
+.explaining table { margin-block: 14px 18px; }
+.explaining thead th { padding-bottom: 10px; color: var(--ink-3); font-size: 13.5px; }
+.explaining tbody tr { box-shadow: inset 0 1px var(--line); }
+.explaining tbody th { width: 24%; font-weight: 600; overflow-wrap: anywhere; }
+.explaining tbody small { display: block; color: var(--ink-3); font-size: 13px; font-weight: 400; }
+.explaining .examples { width: 28%; color: var(--ink-2); font-size: 14px; overflow-wrap: anywhere; }
+.explaining input { width: 100%; }
+.explaining td, .explaining tbody th { vertical-align: middle; }
+.under-sheet { max-width: 80ch; margin-top: 14px; }
+@container page (max-width: 620px) {
+  .explaining thead { display: none; }
+  .explaining tbody tr { display: grid; gap: 6px; padding: 12px 0 14px; }
+  .explaining tbody :is(th, td), .explaining .examples { width: auto; padding-block: 0; }
+}

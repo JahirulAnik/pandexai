@@ -13,6 +13,7 @@ import time
 
 from app_helper import Helper
 from discovery import BOOK_EXTENSIONS, DATA_EXTENSIONS, discover_data_files, discover_results, is_data_file, split_sheet
+from figures import FILE as FIGURES_FILE
 from storage import read_json, write_file, write_json
 
 # One folder with data files, as the app shows it: the files, what was made from them, the reports
@@ -23,10 +24,12 @@ SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 # How many files a command takes at least and at most.
 COMMANDS = {
     "clean": (1, 1), "gather": (1, 50), "profile": (1, 1), "analyze": (1, 1), "calculate": (1, 1), "validate": (1, 1),
-    "compare": (1, 2), "anomalies": (1, 50),
+    "compare": (1, 2), "anomalies": (1, 50), "forecast": (1, 1),
+    "difference": (1, 1), "influences": (1, 1), "customers": (1, 1),
 }
-# These are made on pages of their own: from the files a query mentions, and from one file with steps.
-MADE_ELSEWHERE = {"sql": (0, 50), "prepare": (1, 50)}
+# These are made on pages of their own: from the files a query mentions, from one file with steps, and by dragging.
+MADE_ELSEWHERE = {"sql": (0, 50), "prepare": (1, 50), "pivot": (1, 1)}
+OPTIONS_OF = {"forecast": ("what", "per"), "difference": ("what", "between", "value"), "influences": ("what", "value"), "customers": ("customer", "date", "amount", "product")}
 RULES_FILE = "pandex-rules.txt"
 MAX_UPLOAD = 1_000_000_000
 MAX_REPORTS = 100
@@ -102,6 +105,11 @@ def command_line(command, options):
         line += [f"--{option}={int(options[option])}" for option in ("top", "bottom") if options.get(option)]
         line += ["--rows"] if options.get("rows") else []
         line += [f"--{option}={one_line(options[option])}" for option in ("sort", "save") if options.get(option)]
+    elif command in ("forecast", "difference", "influences", "customers"):
+        line += [f"--{option}={one_line(options[option], 500)}" for option in OPTIONS_OF[command] if options.get(option)]
+        line += [f"--steps={int(options['steps'])}"] if command == "forecast" and options.get("steps") else []
+        for option in ("only", "without"):
+            line += [f"--{option}={one_line(text, 500)}" for text in options.get(option) or [] if str(text).strip()]
     elif command == "sql":
         line += [f"--save={one_line(options['name'])}", "--replace"]
     elif command == "validate":
@@ -130,7 +138,7 @@ class Workspace:
         self.helpers = {}
         self.stopped = set()
         self.previews, self.sheet_names = {}, {}
-        self.undoable = {}
+        self.undoable, self.kept_pages, self.versions = {}, {}, None
         from app_links import Links  # it needs Problem from here
 
         self.links = Links(self)
@@ -159,10 +167,18 @@ class Workspace:
         """The full path of a file the app may open: a listed one, or anything in a results folder."""
         full = os.path.realpath(os.path.join(self.folder, str(file_id)))
         inside = os.path.relpath(full, os.path.realpath(self.folder)).replace(os.sep, "/").split("/")
-        is_result = len(inside) > 1 and inside[0].endswith("_results") and os.path.splitext(full)[1] in (".xlsx", ".csv", ".html")
+        is_result = len(inside) > 1 and inside[0].endswith("_results") and os.path.splitext(full)[1] in (".xlsx", ".csv", ".html", ".pptx", ".docx", ".pdf")
         if inside[0] == ".." or not (is_result or file_id in {f["id"] for f in self.files()}) or not os.path.isfile(full):
             raise Problem(f"'{file_id}' isn't in the folder any more.")
         return full
+
+    def result_page(self, file_id):
+        """A finished page that a command has made, such as the chart of a forecast."""
+        path = self.result_path(file_id)
+        if not path.endswith(".html"):
+            raise Problem("This isn't a page.")
+        with open(path, "rb") as f:
+            return f.read()
 
     def sheets(self, file_id):
         """The sheets of a workbook that have data, remembered until it changes."""
@@ -217,7 +233,16 @@ class Workspace:
             if os.path.exists(incoming):
                 os.remove(incoming)
 
+    def keep_version(self, file_id):
+        """Whatever is about to be replaced is kept as an older version, if the app looks after them."""
+        if self.versions:
+            try:
+                self.versions.keep(file_id)
+            except OSError:
+                pass  # it is put aside in any case
+
     def put_aside(self, file_id):
+        self.keep_version(file_id)
         backup = os.path.join(self.folder, ".pandex", "backup", time.strftime("%Y-%m-%d-%H%M%S-") + secrets.token_hex(2), file_id)
         os.makedirs(os.path.dirname(backup), exist_ok=True)
         try:
@@ -251,9 +276,13 @@ class Workspace:
     def preview(self, file_id):
         """The first rows, and for every column what it holds and how much of it is missing."""
         path = self.path(file_id)
-        file, sheet = split_sheet(path)
         self.refresh(file_id)
-        key = (path, *self.mark(file_id))
+        return {**self.look_into(path), "id": file_id}
+
+    def look_into(self, path):
+        """A preview of any file in the folder, by its path."""
+        file, sheet = split_sheet(path)
+        key = (path, *self.mark(path))
         if key not in self.previews:
             import pandas as pd
             from checks import count_blank_like
@@ -279,7 +308,7 @@ class Workspace:
                 else:
                     kind = "date" if read_date_column(typed[column], column) is not None else "text"
                 blank = 0 if pd.api.types.is_numeric_dtype(values) else count_blank_like(values)
-                columns.append({"name": str(column), "kind": kind, "missing": int(values.isna().sum()) + blank})
+                columns.append({"name": str(column), "kind": kind, "missing": int(values.isna().sum()) + blank, "different": int(typed[column].astype("string").nunique())})
             notes.pop("sheet_note", None)  # the app shows the sheets themselves
             shown = df[df.columns[:PREVIEW_COLUMNS]].head(PREVIEW_ROWS)
             self.previews[key] = json_safe({
@@ -290,7 +319,7 @@ class Workspace:
             })
             while len(self.previews) > 30:
                 self.previews.pop(next(iter(self.previews)))
-        return {"id": file_id, **self.previews[key]}
+        return dict(self.previews[key])
 
     # ---------------------------------------------------------------- running a command
 
@@ -298,9 +327,10 @@ class Workspace:
         """Runs one script and returns its report. A refused run becomes a Problem. If a package is
         missing that only some people need, it is installed, and the script gets a second chance."""
         report = self._execute(script, line, paths, run_id)
-        if "needs" in report:
-            _install(report["needs"])
-            report = self._execute(script, line, paths, run_id)
+        for _package in range(3):
+            if "needs" in report:
+                _install(report["needs"])
+                report = self._execute(script, line, paths, run_id)
         if "error" in report:
             raise Problem(report["error"])
         return report
@@ -344,7 +374,7 @@ class Workspace:
                 process.kill()
 
         try:
-            answer = self.helpers.setdefault(name, Helper(self.folder)).ask(job, started)
+            answer = self.helpers.setdefault(name, Helper(self.folder, name.startswith("python "))).ask(job, started)
         finally:
             self.running.pop(run_id, None)
         if run_id in self.stopped:
@@ -353,6 +383,20 @@ class Workspace:
         if answer is None:
             raise Problem("PandexAI had to give up on this. It may be too big for the memory of this computer.")
         return answer
+
+    def keep_page(self, html):
+        """A page that was made for one look, such as a chart. It is fetched by its id, because it has
+        rules of its own, unlike the app's window."""
+        page_id = secrets.token_hex(8)
+        self.kept_pages[page_id] = html.encode("utf-8")
+        while len(self.kept_pages) > 16:
+            self.kept_pages.pop(next(iter(self.kept_pages)))
+        return page_id
+
+    def kept_page(self, page_id):
+        if page_id not in self.kept_pages:
+            raise Problem("This chart isn't here any more. Draw it again.")
+        return self.kept_pages[page_id]
 
     def rest(self, everything=False):
         """Closes the helpers that nobody has needed for a while."""
@@ -382,7 +426,7 @@ class Workspace:
         with self.lock:
             paths, started = [self.path(f) for f in files], time.time()
             marks = {f: self.mark(f) for f in files}
-            run_id, steps = run_id or secrets.token_hex(4), None
+            run_id, steps, helping = run_id or secrets.token_hex(4), None, []
             if command == "sql":
                 paths = [options["query"]]
             elif command == "prepare":
@@ -390,11 +434,18 @@ class Workspace:
                 paths, steps = paths[:1], os.path.join(self.store, "incoming", f"{run_id}.txt")
                 write_file(steps, "\n".join(options["steps"]))
                 line = [f"--steps={steps}"]
+            elif command in ("pivot", "customers"):
+                line = [f"--show={one_line(options['line'], 2000)}"] if command == "pivot" else line
+                for option, value in (("model", self.with_links(files[0])), ("picks", options.get("picks") if command == "pivot" else None)):
+                    if value:
+                        helping.append(os.path.join(self.store, "incoming", f"{run_id}-{option}.json"))
+                        write_json(helping[-1], value)
+                        line.append(f"--{option}={helping[-1]}")
             try:
                 report = _with_slashes(self.execute(command, line, paths, run_id))
             finally:
-                if steps:
-                    os.remove(steps)
+                for path in [*([steps] if steps else []), *helping]:
+                    os.remove(path)
             if command == "compare":
                 from visuals import usual_measure
                 # Ages and prices are averaged, amounts are added up. The report has both.
@@ -413,6 +464,15 @@ class Workspace:
                 self._follow_kind(made, recipes)
                 recipes[made] = {"command": command, "files": files, "options": options, "marks": marks, "made": self.mark(made)}
                 write_json(os.path.join(self.store, "recipes.json"), recipes)
+            return entry
+
+    def compare_with_old(self, old, file_id, run_id=None):
+        """An older version against the one of now. The report is kept like every other one."""
+        with self.lock:
+            started = time.time()
+            report = _with_slashes(self.execute("compare", [], [old.replace("/", os.sep), self.path(file_id)], run_id or secrets.token_hex(4)))
+            entry = {"id": f"{int(started * 1000):011x}{secrets.token_hex(2)}", "command": "compare", "files": [old, file_id], "options": {}, "made": started, "seconds": round(time.time() - started, 1), "report": report}
+            write_json(os.path.join(self.store, "reports", f"{entry['id']}.json"), entry)
             return entry
 
     def _report_names(self, place="reports"):
@@ -531,6 +591,14 @@ class Workspace:
                         self.refresh(source)
                     self.run(recipe["command"], recipe["files"], recipe["options"])
 
+    def with_links(self, file_id):
+        """The tables that are linked with a file, for a helper that uses them together with it, or None. All
+        of them have the newest numbers then."""
+        model = self.links.around(file_id)
+        for known in [file_id, *(t["file"] for t in (model or {"tables": []})["tables"])]:
+            self.refresh(known)
+        return {**model, "tables": [{**t, "file": self.path(t["file"])} for t in model["tables"]]} if model else None
+
     # ---------------------------------------------------------------- dashboards
 
     def _dashboard_folder(self, dashboard_id):
@@ -555,9 +623,10 @@ class Workspace:
         with open(os.path.join(folder, "shared.html" if shared else "page.html"), "rb") as f:
             return f.read()
 
-    def private_page(self, dashboard_id, rows):
-        """The page for somebody who may only see some rows: {"column", "values"}. It holds no others, and it
-        is made anew when the dashboard is. A dashboard that doesn't have the column is not for them."""
+    def private_page(self, dashboard_id, rows, hides=()):
+        """The page for somebody who may only see some rows, {"column", "values"}, or not all columns. It holds
+        nothing else, and it is made anew when the dashboard is. A dashboard that doesn't have the column of
+        the rows, or nothing but hidden ones, is not for them."""
         folder, info = self._dashboard_folder(dashboard_id), self.dashboard(dashboard_id)
 
         def read(known):
@@ -566,7 +635,7 @@ class Workspace:
             with open(page, "rb") as f:
                 return f.read()
 
-        name = f"private-{hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()[:20]}"
+        name = f"private-{hashlib.sha256(json.dumps([rows, sorted(hides)], sort_keys=True).encode()).hexdigest()[:20]}"
         page, note = os.path.join(folder, f"{name}.html"), os.path.join(folder, f"{name}.json")
         known = read_json(note, {})
         if known.get("built") == info["built"]:
@@ -578,9 +647,9 @@ class Workspace:
             info, known = self.dashboard(dashboard_id), read_json(note, {})
             if known.get("built") != info["built"]:
                 rows_file = os.path.join(folder, f"{name}.rows")
-                write_json(rows_file, [rows])
+                write_json(rows_file, [rows] if rows else [])
                 try:
-                    self._build_page(folder, dict(info), [f"--layout={os.path.join(folder, 'layout.txt')}", "--locked", f"--rows={rows_file}"], f"{name}.html")
+                    self._build_page(folder, dict(info), [f"--layout={os.path.join(folder, 'layout.txt')}", "--locked", f"--rows={rows_file}", *(f"--hide={column}" for column in hides)], f"{name}.html")
                     known = {"built": info["built"]}
                 except Problem as e:
                     known = {"built": info["built"], "problem": str(e)}
@@ -607,6 +676,15 @@ class Workspace:
                     known["dashboards"].append(info["title"])
         return sorted(found.values(), key=lambda e: (-len(e["dashboards"]), len(e["values"]) > 40, e["column"].lower()))
 
+    def shared_columns(self):
+        """All columns that the shared dashboards use, for hiding some of them from somebody."""
+        found = {}
+        for info in self.dashboards():
+            if info["shared"]:
+                for column in info.get("shared_columns", []):
+                    found.setdefault(column.lower(), column)
+        return sorted(found.values(), key=str.lower)
+
     def layout(self, dashboard_id):
         """What a dashboard shows, as it is written down: {"charts", "filters", "settings"}."""
         from dashboard import read_layout
@@ -617,10 +695,28 @@ class Workspace:
     def dashboard_facts(self, dashboard_id):
         """The main numbers of its charts."""
         facts = read_json(os.path.join(self._dashboard_folder(dashboard_id), "facts.json"), None)
-        if facts is None:  # made by an older version
+        if facts is None or "key_figures" not in facts:  # made by an older version
             with self.lock:
                 facts = self._build(dashboard_id)[1]
         return facts
+
+    def report_on(self, dashboard_id, kinds, run_id=None):
+        """A dashboard as files for PowerPoint, Word, Excel or as a PDF. They stand in the results folder of its
+        table, under the title of the dashboard."""
+        with self.lock:
+            folder, info = self._dashboard_folder(dashboard_id), self.dashboard(dashboard_id)
+            line = [f"--as={kind}" for kind in kinds] + [f"--layout={os.path.join(folder, 'layout.txt')}"] + [f"--logo={os.path.join(folder, n)}" for n in os.listdir(folder) if n.startswith("logo.")]
+            if info.get("model"):
+                line.append(f"--model={os.path.join(folder, 'model.json')}")
+            report = _with_slashes(self.execute("report", line, [self.path(info["file"])], run_id or secrets.token_hex(4)))
+        if "warning" in report:
+            raise Problem(report["warning"])
+        return report
+
+    def origins(self, file_id):
+        """The files in the folder that a file goes back to: itself, or the ones it was made from."""
+        sources = self.recipe(file_id).get("files", [])
+        return list(dict.fromkeys(o for f in sources for o in self.origins(split_sheet(f)[0]))) if sources else [split_sheet(file_id)[0]]
 
     def figures(self, dashboard_id):
         """The key figures of a dashboard, for an alert about one of them: [{"title", "what", "unit"}]."""
@@ -673,6 +769,7 @@ class Workspace:
     def _build_page(self, folder, info, line, name, run_id=None):
         logo = [f"--logo={os.path.join(folder, n)}" for n in os.listdir(folder) if n.startswith("logo.")]
         info["mark"], model = self.mark(info["file"]), self.links.around(info["file"], info.get("also", ()))
+        info["defined"] = self.defined()
         info.pop("model", None)
         if model:
             info["model"], info["marks"] = model, {t["file"]: self.mark(t["file"]) for t in model["tables"]}
@@ -690,7 +787,7 @@ class Workspace:
             title=report["title"], built=time.time(), rows=report["row_count"], columns=report["columns_in_the_page"],
             left_out=[entry["visual"] for entry in report.get("visuals_left_out", [])],
         )
-        write_json(os.path.join(folder, "facts.json"), {k: report.get(k) for k in ("row_count", "visuals", "visuals_left_out", "filters")})
+        write_json(os.path.join(folder, "facts.json"), {k: report.get(k) for k in ("row_count", "visuals", "visuals_left_out", "filters", "key_figures")})
         write_json(os.path.join(folder, "info.json"), info)
         return info
 
@@ -710,6 +807,14 @@ class Workspace:
                 os.remove(os.path.join(folder, name))
         report = self._build_page(folder, info, [layout], "page.html", run_id)
         return self._finish(folder, info, report), report
+
+    def defined(self):
+        """Changes whenever a key figure does, or None if the project has none."""
+        try:
+            stat = os.stat(os.path.join(self.folder, FIGURES_FILE))
+        except OSError:
+            return None
+        return [stat.st_mtime_ns, stat.st_size]
 
     def refresh_dashboard(self, dashboard_id, always=False):
         """Builds a dashboard again if its data has changed since. Returns its description, with
@@ -734,7 +839,7 @@ class Workspace:
         """Whether a dashboard shows the newest numbers of its file, and of the ones that are linked with it."""
         model = self.links.around(info["file"], info.get("also", ()))
         marks = {info["file"]: info.get("mark"), **(info.get("marks", {}) if model else {})}
-        return model == info.get("model") and all(not self._outdated(f) and self.mark(f) == mark for f, mark in marks.items())
+        return model == info.get("model") and self.defined() == info.get("defined") and all(not self._outdated(f) and self.mark(f) == mark for f, mark in marks.items())
 
     def change_dashboard(self, dashboard_id, charts, title=None, filters=None, run_id=None):
         """Gives a dashboard other charts and keeps the rest of it. Returns its description and the report."""

@@ -11,13 +11,18 @@ import time
 
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 IDLE_SECONDS = 15 * 60
+# The variables of a Python page took somebody time to make, so they stay for longer.
+IDLE_SECONDS_WITH_VARIABLES = 4 * 3600
+# "python -c" would look for every module in the folder with the data first. A folder from somebody else
+# could have a pandas.py in it, so PandexAI's own folder takes that place.
+BEGIN = "import sys; sys.path[0] = sys.argv[1]; import {0}; {0}.{1}()"
 
 
 class Helper:
     """The app's side of it."""
 
-    def __init__(self, folder):
-        self.folder, self.lock = folder, threading.Lock()
+    def __init__(self, folder, holds_variables=False):
+        self.folder, self.lock, self.holds_variables = folder, threading.Lock(), holds_variables
         self.process, self.used = None, time.monotonic()
 
     def ask(self, job, started=lambda process: None):
@@ -25,7 +30,8 @@ class Helper:
         with self.lock:
             if self.process is None or self.process.poll() is not None:
                 settings = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
-                line = [sys.executable, "-X", "utf8", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import app_helper; app_helper.serve()", SCRIPTS]
+                begin = BEGIN.format("pythoner", "begin") if self.holds_variables else BEGIN.format("app_helper", "serve")
+                line = [sys.executable, "-X", "utf8", "-c", begin, SCRIPTS]
                 self.process = subprocess.Popen(line, cwd=self.folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **settings)
             started(self.process)
             try:
@@ -44,7 +50,7 @@ class Helper:
 
     def rest(self):
         """Ends the process if nobody has needed it for a while."""
-        if self.process and time.monotonic() - self.used > IDLE_SECONDS and self.lock.acquire(blocking=False):
+        if self.process and time.monotonic() - self.used > (IDLE_SECONDS_WITH_VARIABLES if self.holds_variables else IDLE_SECONDS) and self.lock.acquire(blocking=False):
             try:
                 self.close()
             finally:
@@ -243,25 +249,47 @@ def _watch(job):
     return watched(job["file"], job["what"], job["only"], job["per"], job["given"])
 
 
+def _figure(job):
+    from dashboard import figure_page
+
+    return figure_page(job["file"], job["name"], job["formula"], job["given"], job["color"] or None)
+
+
+def _pivot(job):
+    from pivot import open_pivot
+
+    return open_pivot(job["file"], job["line"], job["filters"], job["given"], job["color"] or None)
+
+
+def _behind(job):
+    from pivot import rows_behind
+
+    return rows_behind(job["file"], job["measure"], job["conditions"], job["given"], job.get("save"))
+
+
 JOBS = {
-    "linked": _linked, "watch": _watch, "store": _store,
+    "pivot": _pivot, "behind": _behind,
+    "linked": _linked, "watch": _watch, "store": _store, "figure": _figure,
     "prepare": _prepare, "prepared column": _prepared_column,
     "look": _look, "fetch": _fetch, "tables": _tables, "columns": lambda job: _files().columns(job["table"]), "query": _query, "rows": _rows, "column": _column, "chart": _chart, "qualified": _qualified,
 }
 
 
-def serve():
-    # Whatever a driver prints must not get between the answers.
+def serve(jobs=lambda: JOBS):
+    # Whatever a driver prints must not get between the answers, and nobody else may read the jobs.
     answers = os.fdopen(os.dup(1), "w", encoding="ascii", newline="\n")
+    wanted = os.fdopen(os.dup(0), encoding="ascii")
     os.dup2(2, 1)
+    with open(os.devnull) as nothing:
+        os.dup2(nothing.fileno(), 0)
     import sources
     from clean import friendly_error_message, json_safe, missing_package
 
-    sources.KEPT = {}
-    for line in sys.stdin:
+    sources.KEPT, known = {}, jobs()
+    for line in wanted:
         job = json.loads(line)
         try:
-            answer = JOBS[job["do"]](job)
+            answer = known[job["do"]](job)
         except Exception as e:  # noqa: BLE001 - the app tells the person, and the next job may work
             answer = {"error": friendly_error_message(e, "this file"), **missing_package(e)}
         answers.write(json.dumps(json_safe(answer)) + "\n")

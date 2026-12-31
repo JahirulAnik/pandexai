@@ -20,7 +20,6 @@ CREATE = re.compile(r"\s*create\s+(?:or\s+replace\s+)?(?:temp(?:orary)?\s+|trans
 class Worksheets:
     def __init__(self, workspace, sources):
         self.workspace, self.sources = workspace, sources
-        self.charts = {}
         self.file, self.past = (os.path.join(workspace.store, name) for name in ("worksheets.json", "queries.json"))
 
     # ---------------------------------------------------------------- the sheets themselves
@@ -114,16 +113,7 @@ class Worksheets:
         """Draws the last answer of a worksheet. The page is fetched by its id, because it has rules of its own."""
         color = self.workspace.settings()["color"] or USUAL_COLOR
         made = self._ask("chart", message.get("on"), sheet=message.get("sheet"), chart=one_line(message.get("chart") or "", 500) or None, color=color)
-        chart_id = secrets.token_hex(8)
-        self.charts[chart_id] = made["page"].encode("utf-8")
-        while len(self.charts) > 12:
-            self.charts.pop(next(iter(self.charts)))
-        return {"id": chart_id, "chart": made["chart"]}
-
-    def chart_page(self, chart_id):
-        if chart_id not in self.charts:
-            raise Problem("This chart isn't here any more. Draw it again.")
-        return self.charts[chart_id]
+        return {"id": self.workspace.keep_page(made["page"]), "chart": made["chart"]}
 
     def put_on_dashboard(self, message):
         """Saves the answer as a file, and adds its chart to a dashboard, or begins a new one with it."""

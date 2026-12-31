@@ -4,7 +4,7 @@
 [![npm](https://img.shields.io/npm/v/pandexai)](https://www.npmjs.com/package/pandexai)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-**Get data from files, the web and databases, put it in order, and turn it into dashboards your whole team can open, with numbers you can trust.**
+**Get data from files, the web, databases and business programs, put it in order, and turn it into dashboards and reports for your whole team, with numbers you can trust.**
 
 Every number is calculated by a real pandas script, never estimated by an AI. Use it in the
 way that suits you:
@@ -36,11 +36,18 @@ the next time. It needs Python 3.10+ and Node 18+ on the computer. To get a newe
   is kept, and the new Excel files are one click away.
 - **[Prepare](#preparing-a-table)** a table step by step, like Power Query in Power BI.
 - **Calculate** what you want to know: a total, the ten best customers, sales per month. Or
-  ask in [SQL](#asking-in-sql), like in Snowflake.
+  drag the columns of a [pivot table](#pivot-tables) around, like in Excel.
+- **[Understand it](#forecasts-tests-and-customers):** how the sales will probably go on, whether a
+  difference is real or chance, what influences a number, and which customers don't come back.
+- **Write your own** [SQL](#asking-in-sql), like in Snowflake, or [Python](#python), like in Jupyter.
+- **[Key figures](#key-figures)** such as the margin are explained once, and then used by their name
+  everywhere.
 - **[Link tables](#linked-tables)** that belong together, and one dashboard uses the orders,
   the customers and the products.
 - **Make a [dashboard](#dashboard-file)** with several pages and maps, compare this year with the
   last one, change every chart without code, and give it your company's name, color and logo.
+- **[Finished reports](#reports-and-mails)** as PowerPoint, Word, PDF or Excel, by mail every Monday
+  at 7:00 if you like.
 - **Or just say it.** Open the [chat](#the-chat) and write "clean this and show our best
   customers".
 - **[Alerts](#alerts)** tell you when a number gets too high, too low, or unlike it usually is.
@@ -50,10 +57,12 @@ the next time. It needs Python 3.10+ and Node 18+ on the computer. To get a newe
 - **It stays up to date.** Replace a file with a newer one and its clean version and its
   dashboards follow, on your colleagues' screens too. What you corrected by hand in a clean
   file is never overwritten.
+- **Nothing gets lost.** Whenever a file changes, also in Excel, the version before is kept. "Versions"
+  shows what has changed since, and brings it back.
 
 **What stays where:** the app runs on your computer and sends nothing anywhere, unless you
-connect its chat to Claude, let it send alerts by mail or to a chat, or share dashboards outside
-of your network. When you add data from the web or a database, it asks only that place. Only the
+connect its chat to Claude, let it send alerts or reports by mail or to a chat, or share dashboards
+outside of your network. When you add data from the web, a program or a database, it asks only that place. Only the
 browser you started it in can use it. Colleagues reach a second, separate page that knows
 nothing but the shared dashboards, and those hold only the columns their charts need.
 
@@ -64,14 +73,16 @@ works with it as usual. Where it came from is only read.
 
 | From | What you can add |
 |---|---|
-| **This computer** | Excel (also `.xls` and `.xlsb`), CSV, OpenDocument, JSON, XML, Parquet, SQLite, Stata and SAS files. A whole folder, with all its files under each other. A table you copied from Excel, an email or a web page |
+| **This computer** | Excel (also `.xls` and `.xlsb`), CSV, OpenDocument, JSON, XML, Parquet, SQLite, Stata and SAS files. Tables in a PDF, if a program has made it (scans don't work). A whole folder, with all its files under each other. A table you copied from Excel, an email or a web page |
 | **The web** | The address of a file, or of a page with a table on it. Links from Google Sheets, OneDrive, SharePoint, Dropbox and GitHub |
+| **A program** | Orders, products and customers from Shopify and WooCommerce, visits from Google Analytics, Salesforce, HubSpot, Stripe, Airtable, and any other program that gives out JSON on the web |
 | **A database** | Tables, views and queries from Snowflake, SQL Server, PostgreSQL, MySQL and MariaDB, and others through ODBC |
 
 Press "Fetch now" for the newest numbers, or let the app fetch them every 15 minutes, every
 hour or every day. Dashboards follow by themselves. With "Keep PandexAI running" in the settings
-this goes on when no window is open, and after the computer was started again. The password of a
-database is kept outside your folder, locked with your Windows account, or on other systems in a
+this goes on when no window is open, and after the computer was started again. For a program you
+make a key there, which only needs to read. The page of each program says where. Keys and passwords
+are kept outside your folder, locked with your Windows account, or on other systems in a
 file only you can read.
 
 **Tables that are too big for your computer** can stay where they are. The database adds them up
@@ -99,6 +110,38 @@ Every number is counted in its own table. If orders and returns were put into on
 with two returns would count twice. Here the sales stay right, and the returns next to them too. Two
 tables with amounts can be compared, such as sales and targets.
 
+### Key figures
+
+![The share of returned goods as a key figure, with its chart, and the form in which it is explained](docs/figures.png)
+
+"Margin" is the total profit divided by the total sales, or in your company something else. Explain
+it once on the page "Key figures", and use the name from then on: in charts, calculations, alerts,
+pivot tables and the chat. When you change it there, everything follows. On the page "Columns" of a
+file you write down what each column means, and your colleagues see it on the dashboards.
+
+### Pivot tables
+
+![A pivot table with product groups on the left and years on top, and the columns that can be dragged into it](docs/pivot.png)
+
+Drag columns to the lines, to the top or to the filters, and the totals are there at once. Dates
+become years, quarters or months, groups open and close, and the numbers can be percent of the line,
+the column or everything. A click on a number shows the rows behind it. Save it as an Excel file, or
+put it on a dashboard.
+
+### Forecasts, tests and customers
+
+![The sales of the next months with the range in which they are expected](docs/forecast.png)
+
+| | What it says |
+|---|---|
+| **Forecast** | How a number will probably go on, and the range in which it lies in 8 of 10 cases. It tries itself out on your past, and says how far off it was |
+| **Real or chance** | Whether two or more groups really differ, how big the difference is, and how many rows it would take to know |
+| **What influences it** | How much of the differences each column explains, together with all the others, and where the number is highest and lowest |
+| **Customers** | Who comes back and after how many days, the best customers, the good ones who have gone silent, and which few products bring 80% of the sales |
+
+The words are plain, but the tests behind them are the ones that statisticians use (Welch, chi-squared,
+Holm, Mann-Whitney), and their results are compared with published ones on every commit.
+
 ### Preparing a table
 
 ![A list of orders with five steps next to it, and the menu of the column "city"](docs/prepare.png)
@@ -120,6 +163,28 @@ your last 100 questions. The same worksheets ask a connected database. Only ques
 nothing can be changed or deleted by mistake. "Chart" shows the answer as a chart, and puts it on a
 dashboard if you like it.
 
+### Python
+
+![Code in Python, and below it the chart that it has drawn](docs/python.png)
+
+For everything that has no button. The page works like Jupyter: a cell runs with Ctrl Enter, and its
+table or chart appears below it. `load("orders.csv")` reads a file, `save(table, "name")` puts one into
+your folder, and `sql("select ...")` asks in SQL. Packages such as matplotlib or scikit-learn are
+installed with one click. Pages can be saved for Jupyter, and notebooks from there can be opened.
+
+Code can do whatever you can do on your computer. So nothing runs by itself, the chat can't use this
+page, and in every new folder you are asked first.
+
+### Reports and mails
+
+![A slide with a chart and a sentence that says what is to be seen](docs/report.png)
+
+"Save as" makes a finished report out of a dashboard: PowerPoint and Word with real charts that can be
+changed there, a PDF, or an Excel file with the numbers. Each chart gets a sentence that says what is
+to be seen. On the page "Scheduled mails" you choose who gets it, and when: every day, on some days of
+the week, or once a month. The newest data is fetched before. A PDF needs Microsoft Edge or Google
+Chrome on the computer.
+
 ### Alerts
 
 ![An alert for weekly sales: a chart with the weeks that would have rung in orange](docs/alerts.png)
@@ -138,8 +203,11 @@ them in:
 
 - **One password for everybody.** Everybody sees the same.
 - **Each person signs in by themselves.** You invite them with a link that works once, and they choose
-  their own password. For each person you decide which rows they see, such as only the region North.
-  Their pages hold no other rows, so there is nothing hidden in them that somebody could find.
+  their own password. For each person you decide which rows they see, such as only the region North,
+  and which columns they don't, such as the salaries. Their pages don't hold the rest at all, so there
+  is nothing hidden in them that somebody could find.
+
+Everybody can write **comments** next to a dashboard, and you see which ones are new.
 
 This works in the network of your office or through a VPN. For colleagues outside of it:
 
@@ -206,11 +274,17 @@ It only reads the report and explains it to you in plain English.
 /pandex profile sales.csv                  # per-column stats and data-quality signals
 /pandex analyze orders.csv                 # correlations, trends, group comparisons, outliers
 /pandex calculate orders.csv               # one exact number, a ranking, or a list
+/pandex pivot orders.csv                   # a pivot table with all totals, like in Excel
+/pandex forecast orders.csv                # how a number will probably go on
+/pandex difference orders.csv              # whether groups really differ, or only by chance
+/pandex influences orders.csv              # what makes a number high or low
+/pandex customers orders.csv               # who comes back, and who has gone silent
 /pandex sql "select ..."                   # a question in SQL, with every file as a table
 /pandex validate orders.csv                # check it against your rules
 /pandex compare january.csv february.csv   # what changed between two files, or two periods
 /pandex anomalies orders.csv customers.csv # what doesn't fit, inside and between files
 /pandex dashboard orders.csv               # an interactive dashboard to click through and edit
+/pandex report orders.csv                  # a finished report for PowerPoint, Word or as a PDF
 /pandex app                                # all of this as an app, with buttons
 ```
 
@@ -279,8 +353,8 @@ Gets data from somewhere else and keeps it as a file in the project:
 /pandex fetch all sales files from C:/Reports/Exports as one table
 ```
 
-It reads files on the web, tables on web pages, whole folders, and databases that you have
-connected once in the app. Passwords never go on the command line.
+It reads files on the web, tables on web pages and in PDFs, whole folders, and databases and programs
+that you have connected once in the app. Passwords and keys never go on the command line.
 
 ## `clean [file]`
 
@@ -427,6 +501,47 @@ It would rather refuse than mislead. A name the file doesn't have is an error wi
 similar ones, not a total of 0. Rows without a value are counted and mentioned. A month that
 isn't over yet is named, and orders without a customer never win a ranking.
 
+## `pivot [file]`
+
+```
+/pandex pivot orders.csv sales by product and customer for each year, in percent of the year
+```
+
+A pivot table with groups inside of groups and a total for each of them, as a workbook: one sheet as
+you know it from Excel, and one with a plain list for formulas. `--with customers.csv` uses the columns
+of other files too, and every number is still counted in its own table.
+
+## `forecast`, `difference`, `influences` and `customers`
+
+```
+/pandex forecast orders.csv what will we sell in the next quarter?
+/pandex difference orders.csv is the average order in the north really higher?
+/pandex influences orders.csv what makes an order big?
+/pandex customers orders.csv who are our best customers, and who has stopped buying?
+```
+
+- **`forecast`** knows the direction so far and what comes back every year or week. It foretells the
+  past first, to find out how far off it usually is, and compares that with simply saying "as before".
+- **`difference`** compares averages or shares between groups. The answer is real, probably, open or
+  chance, with the size of the difference and its limits. When many groups are compared, it takes into
+  account that one of them stands out by chance.
+- **`influences`** gives every column the part of the differences that it explains. Two columns that say
+  the same share their part, so the parts add up. It says what goes together, and not what causes what.
+- **`customers`** needs one line for each purchase. "Silent" follows from how often your customers
+  usually buy, and not from a fixed number of days.
+
+Each of them writes a workbook with everything it has found.
+
+## `report [file]`
+
+```
+/pandex report sales.csv for the board, as PowerPoint and as a PDF
+```
+
+One page with the key figures and one for each chart, with a sentence that says what is to be seen.
+The charts in PowerPoint and Word are real ones. What is in it is written as for a
+[dashboard](#dashboard-file), and `pandex-dashboard.txt` is used if it is there.
+
 ## `sql "<query>"`
 
 ```
@@ -529,7 +644,13 @@ above is made from the made-up orders in [`examples/`](examples).
 | `scatter of total sales, total profit by customer`, `spread of amount` | One dot for each customer, or how often which amounts occur |
 | `map of total amount by country`, `... by state`, `... by city` | A map. Other places work with a latitude and a longitude |
 | `total amount vs total target by month`, `number of returns by month` | Two numbers next to each other, or the rows of another table |
+| `total amount by month forecast 3` | How the next 3 months will probably be, with their range |
+| `pivot of total amount by region, customer across year`, `... as share of row` | A pivot table |
 | `page: Details`, `text: Returns are not included.` | A new page, or a note |
+
+**Your own key figures** go into `pandex-figures.txt`, one per line, such as
+`Margin = total profit / total amount in %`. Then `Margin by month` works in every command. What the
+columns mean goes into `pandex-columns.txt`: `amount = In euros, with tax`.
 
 The page calculates every click itself. Tests compare it with pandas on real data, for
 hundreds of combinations of filters and visuals, and every number has to be the same.
@@ -564,11 +685,13 @@ conflicts, because a customer who orders twice looked like a duplicate.
 
 **Works today**
 
-- All twelve commands, as described above, and the app with a button or a page for each of them.
+- All eighteen commands, as described above, and the app with a button or a page for each of them.
 - Getting data from PostgreSQL, writing into it and letting it add up a big table have been tried
   with a real server, and the address on the internet with the real Cloudflare. For Snowflake, SQL
-  Server, MySQL and ODBC the tests use stand-ins, and so do alerts by mail and in a chat. Please
-  report it if one of them makes trouble.
+  Server, MySQL and ODBC the tests use stand-ins, and so do mails, alerts in a chat, and all the
+  business programs (Shopify, WooCommerce, Google Analytics, Salesforce, HubSpot, Stripe, Airtable).
+  They are written after the documentation of each service. Please report it if one makes trouble.
+- PowerPoint and Word files were opened with the real programs. LibreOffice wasn't tried.
 - The chat in the app. It is new, and its tests use a stand-in for the AI, so have a look at the
   steps a real one takes. A small free model will misunderstand you more often than Claude.
 - Sharing dashboards with a team, with one password or with only their own rows for each person.
@@ -581,8 +704,12 @@ conflicts, because a customer who orders twice looked like a duplicate.
 
 - A table has to start in the first row of its file or sheet, with the column names. If
   there is a title above it, the report says so, and `prepare` can use a lower row as the names.
-- Pages and links that need a sign-in can't be fetched. Tables inside a PDF can't either.
-- Data is fetched and alerts ring only while the app is running, so the computer has to be on and awake.
+- Pages and links that need a sign-in can't be fetched.
+- A PDF doesn't say where a column begins. PandexAI goes by the lines and gaps, so compare the result
+  with the original once. Scans are pictures and can't be read.
+- A forecast knows only the past. It can't know about a new competitor, or a holiday that moves.
+- Data is fetched, alerts ring and mails go out only while the app is running, so the computer has to
+  be on and awake. A mail that was missed goes out as soon as the app runs again.
 - One table or query of a database brings at most 1,000,000 rows, or 20,000,000 if you choose that,
   and the app says so if there were more. Bigger ones are added up in the database.
 - An Excel file holds 1,048,575 rows. A longer result is saved as a CSV file, which PandexAI reads
@@ -613,7 +740,7 @@ short version:
 git clone https://github.com/jahirulanik/pandexai && cd pandexai
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-pytest            # about 1,100 tests. With pytest-xdist, "pytest -n 4" is much faster
+pytest            # about 1,300 tests. With pytest-xdist, "pytest -n 4" is much faster
 ruff check scripts tests tools
 ```
 

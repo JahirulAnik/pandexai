@@ -73,6 +73,12 @@ jobs:
           printf 'region,amount\nNorth,5\nSouth,7\n' > sales.csv
           curl -sf -H "Cookie: pandexai_$PORT=$KEY" -H "X-Pandexai: app" -d '{"query": "select sum(amount) as total from sales"}' "http://127.0.0.1:$PORT/api/sql/run" | grep '\[\[12\]\]'
           curl -sf -H "Cookie: pandexai_$PORT=$KEY" -H "X-Pandexai: app" -d '{"file": "sales.csv", "what": "total amount", "per": null, "test": "below", "limit": 20}' "http://127.0.0.1:$PORT/api/alerts/keep" | grep '"rings": true'
+          curl -sf -H "Cookie: pandexai_$PORT=$KEY" -H "X-Pandexai: app" -d '{"file": "sales.csv"}' "http://127.0.0.1:$PORT/api/pivot/open" | grep '"pivot"'
+          PAGE=$(curl -sf -H "Cookie: pandexai_$PORT=$KEY" -H "X-Pandexai: app" -d '{}' "http://127.0.0.1:$PORT/api/python/keep" | grep -o '"id": "[0-9a-f]*"' | cut -d'"' -f4)
+          CELL="{\"id\": \"$PAGE\", \"cell\": \"a\", \"run\": \"first-run\", \"code\": \"int(load('sales.csv')['amount'].sum())\"}"
+          curl -s -H "Cookie: pandexai_$PORT=$KEY" -H "X-Pandexai: app" -d "$CELL" "http://127.0.0.1:$PORT/api/python/run" | grep 'may run in this folder'
+          curl -sf -H "Cookie: pandexai_$PORT=$KEY" -H "X-Pandexai: app" -d '{}' "http://127.0.0.1:$PORT/api/python/agree" | grep true
+          curl -sf -H "Cookie: pandexai_$PORT=$KEY" -H "X-Pandexai: app" -d "$CELL" "http://127.0.0.1:$PORT/api/python/run" | grep '"12\\n"'
           test "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/api/state")" = 403
           test "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/api/chat")" = 403
           ls "Start PandexAI"*

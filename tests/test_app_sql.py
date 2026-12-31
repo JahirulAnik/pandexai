@@ -130,13 +130,13 @@ def test_asking_a_database(sql, monkeypatch):
 def test_an_answer_becomes_a_chart(sql):
     sql.run({"sheet": "a", "query": "select region, sum(amount) as sales from orders group by all order by all"})
     made = sql.chart({"sheet": "a"})
-    page = sql.chart_page(made["id"]).decode()
+    page = sql.workspace.kept_page(made["id"]).decode()
     assert made["chart"] == "total sales by region" and '"bare":true' in page and "North" in page
     assert sql.chart({"sheet": "a", "chart": "Best regions: total sales by region as donut"})["chart"].endswith("as donut")
     with pytest.raises(Problem, match="can't be shown as line"):
         sql.chart({"sheet": "a", "chart": "total sales by region as line"})
     with pytest.raises(Problem, match="isn't here any more"):
-        sql.chart_page("0" * 16)
+        sql.workspace.kept_page("0" * 16)
     sql.run({"sheet": "b", "query": "select * from orders where region = 'nowhere'"})
     with pytest.raises(Problem, match="nothing to draw"):
         sql.chart({"sheet": "b"})

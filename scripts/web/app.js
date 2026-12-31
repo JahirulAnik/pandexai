@@ -1,10 +1,10 @@
 "use strict";
-/* global explain, createChat, createSources, createWorksheets, createPrepare, createLinks, createAlerts, createSharing, BOOK, READABLE */
+/* global explain, createChat, createSources, createWorksheets, createPrepare, createLinks, createAlerts, createSharing, createFigures, createPivots, createMailings, createVersions, createTalk, createPython, BOOK, READABLE */
 // The app's window. It shows what the server on this computer knows and asks it to do things.
 // Everything from files is added as text, never as HTML.
 (() => {
   const page = selector => document.querySelector(selector);
-  const app = { files: [], dashboards: [], settings: {}, team: { links: [], people: [] }, rules: [], stored: {}, ai: { kind: null, claude_models: [] }, sources: {}, connections: [], engines: {}, linked: {}, alerts: { ringing: 0, unread: 0 }, stamp: 0, folder: "", version: "" };
+  const app = { files: [], dashboards: [], settings: {}, team: { links: [], people: [] }, rules: [], stored: {}, figures: [], comments: {}, ai: { kind: null, claude_models: [] }, sources: {}, connections: [], engines: {}, linked: {}, alerts: { ringing: 0, unread: 0 }, stamp: 0, folder: "", version: "" };
   const previews = new Map(), reports = new Map();
   let work = { file: null, tool: null, draft: null, trouble: null };
   let busy = null, shown = null;
@@ -18,6 +18,15 @@
     look: "M9 3.250a5.750 5.750 0 1 0 0 11.500 5.750 5.750 0 0 0 0-11.500zM13.200 13.200l3.800 3.800", analyze: "M3.250 3.250v13.500h13.500M6.250 12.500l3.250-3.750 2.750 2.250 4-5.250",
     check: "M3.250 5.500 4.500 6.750 6.750 4.250M3.250 13 4.500 14.250l2.250-2.500M10 5.500h6.750M10 13h6.750", compare: "M10 3v14M3.500 6h4M3.500 10h4M3.500 14H6M12.500 6h4M12.500 10H15M12.500 14h4",
     calculate: "M4.750 2.750h10.500v14.500H4.750zM7.250 5.500h5.500v2.750h-5.500zM7.500 11.250v.1M10 11.250v.1M12.500 11.250v.1M7.500 14.250v.1M10 14.250v.1M12.500 14.250v.1",
+    history: "M3.750 4.500v3.750H7.500M4.050 8.250a6.250 6.250 0 1 1-.300 3M10 6.750V10l2.500 1.500",
+    pdf: "M5 2.750h6.500L15.250 6.500v10.750H5zM11.250 2.750V6.500h4M7.500 10h5M7.500 12.500h5M9.250 10v5", cart: "M2.750 4h2.250l2 8.500h8l1.750-6H5.750M8 16v.1M14 16v.1", visits: "M3.250 16.750h13.500M5 14v-3M8.500 14V8M12 14V5M15.500 14v-4.500",
+    people: "M7.250 9.250a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2.250 16.500c.3-3 2.300-4.500 5-4.500s4.700 1.500 5 4.500M12.500 6h5M12.500 9h5M14.500 12h3", card: "M2.750 5h14.500v10.500H2.750zM2.750 8.500h14.500M5.500 12.250h3.500", plug: "M7 3v4M13 3v4M5 7h10v3.250a5 5 0 0 1-10 0zM10 15.250v2.250",
+    download: "M10 3.250v9.250M6.250 9 10 12.750 13.750 9M3.750 13.250v3.500h12.500v-3.500",
+    difference: "M10 3v13.500M6.500 16.500h7M4 5.500h12M4 5.500 2 11h4zM16 5.500 14 11h4z", influences: "M3 4.750h3.500L10.500 10M3 15.250h3.500L10.500 10h5.750M13.750 7.250 16.500 10l-2.750 2.750",
+    customers: "M10 16.250C5.500 13.500 3.250 11 3.250 8.250a3.400 3.400 0 0 1 6.750-1 3.400 3.400 0 0 1 6.750 1c0 2.750-2.250 5.250-6.750 8z",
+    pivot: "M3.250 3.250h13.500v13.500H3.250zM3.250 7.500h13.500M7.750 3.250v13.500M10.500 13.250h3.250V10M12.250 11.500l1.500-1.500 1.500 1.500",
+    columns: "M3.250 4.250h13.500v11.500H3.250zM7.750 4.250v11.500M12.250 4.250v11.500", tag: "M3.500 3.500h6.250l7 7-6.250 6.250-7-7zM6.750 6.750v.1", calendar: "M3.250 4.750h13.500v12H3.250zM3.250 8.500h13.500M6.750 3v3M13.250 3v3", more: "M6.250 8.250 10 12l3.750-3.750",
+    forecast: "M3.250 3.250v13.500h13.500M6 12.500l3-3.500 2.250 1.500M13 8.750l1-1.250M15.500 5.750l1-1.250",
     problems: "M5 17.250V3.250M5 4h9.750l-2 3.500 2 3.500H5", dashboard: "M3.250 3.250h5.500v7.500h-5.500zM11.250 3.250h5.500v4h-5.500zM11.250 9.750h5.500v7h-5.500zM3.250 13.250h5.500v3.500h-5.500z",
     team: "M7.500 9.250a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2.500 16.500c.3-3 2.300-4.500 5-4.500s4.700 1.500 5 4.500M13 3.600a3 3 0 0 1 0 5.400M14.500 12.300c1.800.6 2.900 2 3 4.200",
     reports: "M4.250 2.750h11.500v14.500l-2.300-1.400-1.150 1.400L10 15.850l-2.300 1.400-1.150-1.400-2.300 1.400zM7 6.500h6M7 9.500h6M7 12.500h3.500",
@@ -27,6 +36,7 @@
     warn: "M10 3.250 17.500 16.250h-15zM10 8v4M10 14.200v.1", bad: "M10 3.250 17.500 16.250h-15zM10 8v4M10 14.200v.1", info: "M10 2.750a7.250 7.250 0 1 0 0 14.500 7.250 7.250 0 0 0 0-14.500zM10 9v4.500M10 6.500v.1",
     good: "M4 10.500l4 4 8-9", lock: "M5 9h10v7.500H5zM7 9V6.500a3 3 0 0 1 6 0V9", window: "M8 4.500H4.250v11.250H15.500V12M11 3.750h5.250V9M16 4l-7 7", print: "M6 7V3.250h8V7M6 14H3.250V7h13.500v7H14M6 11.500h8v5.250H6z",
     ask: "M3.250 4.250h13.500v9.250H9.750L6.250 16.750V13.500h-3zM6.750 7.500h6.500M6.750 10.250h4", send: "M10 16V4.500M5.250 9.250 10 4.500l4.750 4.750", stop: "M6 6h8v8H6z",
+    python: "M7 6 3 10l4 4M13 6l4 4-4 4M11.250 4.500l-2.500 11", up: "M10 16V4.500M5.250 9.250 10 4.500l4.750 4.750", down: "M10 4v11.500M5.250 10.750 10 15.500l4.750-4.750",
     edit: "M12.500 4.250l3.250 3.250L7 16.250H3.750V13zM10.750 6 14 9.250",
     menu: "M3.500 6h13M3.500 10h13M3.500 14h13",
     prepare: "M4 5.500h1M8 5.500h8.250M4 10h1M8 10h8.250M4 14.500h1M8 14.500h4.500M14.750 12.250v4.500M12.500 14.500h4.500",
@@ -35,6 +45,7 @@
     ringing: "M5.750 13.750V9.500a4.250 4.250 0 0 1 8.500 0v4.250M4.250 13.750h11.500M8.250 16.250c.4.700 1 1 1.750 1s1.350-.300 1.750-1M10 5.250V3.500M2.750 7.500c.3-1.700 1.100-3 2.250-4M17.250 7.500c-.3-1.700-1.100-3-2.250-4",
     mail: "M3 5h14v10.500H3zM3.500 5.500 10 11l6.500-5.500",
     links: "M3 4.500h5.500v4H3zM11.500 11.500H17v4h-5.500zM3 6.500h5.500M11.500 13.500H17M8.500 7.500c3.500 0 -.5 5 3 5",
+    figures: "M14.500 5.250V3.500H5.500L10.250 10 5.500 16.500h9v-1.750",
     web: "M10 2.750a7.250 7.250 0 1 0 0 14.500 7.250 7.250 0 0 0 0-14.500zM2.750 10h14.500M10 2.750c2.250 2 3.250 4.500 3.250 7.250S12.250 15.250 10 17.250C7.750 15.250 6.750 12.750 6.750 10S7.750 4.750 10 2.750z",
     cloud: "M6 15.250a3.500 3.500 0 0 1-.450-6.970 4.750 4.750 0 0 1 9.200-.750A3.880 3.880 0 0 1 14 15.250z", paste: "M7.250 4.250H4.750v13h10.500v-13h-2.500M7.250 2.750h5.500v3h-5.500zM7.500 9.250h5M7.500 12.250h5",
     database: "M3.750 5.250c0-1.400 2.800-2.500 6.250-2.500s6.250 1.100 6.250 2.500S13.450 7.750 10 7.750s-6.250-1.100-6.250-2.500zM3.750 5.250v9.500c0 1.400 2.800 2.500 6.250 2.500s6.250-1.100 6.250-2.500v-9.500M3.750 10c0 1.400 2.800 2.500 6.250 2.500s6.250-1.100 6.250-2.500",
@@ -151,6 +162,13 @@
   const allOf = names => names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0] ?? "";
   const capital = text => text.charAt(0).toUpperCase() + text.slice(1);
   const stem = name => name.replace(/\.[^.]+$/, "");
+  // The file that is most likely meant: the one of the newest dashboard, or else the biggest, which the others
+  // most often belong to. If it has a clean version, then that one.
+  function usualFile() {
+    if (fileOf(app.dashboards[0]?.file ?? "")) return app.dashboards[0].file;
+    const [first] = app.files.filter(f => !f.steps.length).sort((a, b) => b.size - a.size);
+    return (first && app.files.findLast(f => f.steps.length && f.name === stem(first.name)) || first || app.files[0])?.id;
+  }
   const nice = id => capital((fileOf(id)?.steps.length ? fileOf(id).name : stem(label(id))).replace(/[_-]+/g, " ").trim());
 
   async function preview(id) {
@@ -161,7 +179,9 @@
 
   async function addFiles(list) {
     let last = null, undo = null;
-    for (const file of list) {
+    const pdf = list.find(file => /\.pdf$/i.test(file.name));
+    if (pdf) sources.takePdf(pdf); // its tables have to be chosen first
+    for (const file of list.filter(file => !/\.pdf$/i.test(file.name))) {
       const send = async choice => {
         let response;
         try {
@@ -233,8 +253,9 @@
       h("section", {}, h("button", { type: "button", class: "entry ask", "aria-expanded": String(chat.isOpen()), title: "Ask or say what you want (Ctrl K)", onclick: () => { page(".side").classList.remove("open"); chat.toggle(); } }, icon("ask"), h("span", { class: "name" }, "Ask"))),
       h("section", {}, h("h2", {}, "Files", h("button", { type: "button", class: "add", "aria-label": "Add data", "aria-current": current("add"), title: "Add data", onclick: () => go("add") }, icon("plus"))),
         files.length ? files : h("p", { class: "empty" }, "Your lists and tables appear here.")),
-      h("section", {}, h("h2", {}, "Dashboards"), app.dashboards.length ? app.dashboards.map(d => entry("dashboard", d.id, "dashboard", d.title, d.shared && app.team.on ? h("span", { class: "meta live", title: "Your team can open it" }, "Shared") : null)) : h("p", { class: "empty" }, "Pick a file and choose “Dashboard”.")),
-      h("section", { class: "rest" }, entry("links", undefined, "links", "Linked tables"), entry("alerts", undefined, "alerts", "Alerts", app.alerts.ringing ? h("span", { class: "meta count", title: "So many are ringing" }, String(app.alerts.ringing)) : null), entry("sql", undefined, "sql", "SQL"), entry("reports", undefined, "reports", "Reports"), entry("team", undefined, "team", "Team", app.team.on ? h("span", { class: "meta live" }, "On") : null), entry("settings", undefined, "settings", "Settings")));
+      h("section", {}, h("h2", {}, "Dashboards"), app.dashboards.length ? app.dashboards.map(d => entry("dashboard", d.id, "dashboard", d.title, app.comments[d.id]?.new ? h("span", { class: "meta count", title: "New comments" }, String(app.comments[d.id].new)) : d.shared && app.team.on ? h("span", { class: "meta live", title: "Your team can open it" }, "Shared") : null)) : h("p", { class: "empty" }, "Pick a file and choose “Dashboard”.")),
+      h("section", { class: "kit" }, h("h2", {}, "Tools"), entry("pivot", undefined, "pivot", "Pivot tables"), entry("figures", undefined, "figures", "Key figures"), entry("links", undefined, "links", "Linked tables"), entry("sql", undefined, "sql", "SQL"), entry("python", undefined, "python", "Python")),
+      h("section", { class: "rest" }, entry("alerts", undefined, "alerts", "Alerts", app.alerts.ringing ? h("span", { class: "meta count", title: "So many are ringing" }, String(app.alerts.ringing)) : null), entry("mailings", undefined, "mail", "Scheduled mails"), entry("reports", undefined, "reports", "Reports"), entry("team", undefined, "team", "Team", app.team.on ? h("span", { class: "meta live" }, "On") : null), entry("settings", undefined, "settings", "Settings")));
     page(".side").scrollTop = scrollTop;
   }
 
@@ -245,8 +266,13 @@
     gather: { sign: "combine", name: "Combine", what: "Put several files together into one table", doing: "Combining", form: gatherForm },
     prepare: { sign: "prepare", name: "Prepare", what: "Rename, split, calculate and reshape columns, step by step", open: () => go("prepare", work.file) },
     profile: { sign: "look", name: "Quick look", what: "See what each column holds and what is missing", doing: "Looking at", group: true },
+    pivot: { sign: "pivot", name: "Pivot table", what: "Drag columns around and see all totals at once", open: () => go("pivot", `new|${work.file}`) },
     analyze: { sign: "analyze", name: "Analyze", what: "Find trends, connections and unusual values", doing: "Analyzing" },
     calculate: { sign: "calculate", name: "Calculate", what: "Get one number or a ranking, like your ten best customers", doing: "Calculating", form: calculateForm },
+    forecast: { sign: "forecast", name: "Forecast", what: "See how a number will probably go on", doing: "Looking ahead for", form: forecastForm },
+    difference: { sign: "difference", name: "Real or chance", what: "Test whether groups really differ, such as two regions", doing: "Testing", form: differenceForm },
+    influences: { sign: "influences", name: "What influences it", what: "Find out what makes a number go up or down", doing: "Searching", form: influencesForm },
+    customers: { sign: "customers", name: "Customers", what: "Who comes back, who the best are, and who has gone silent", doing: "Looking at the customers of", form: customersForm },
     compare: { sign: "compare", name: "Compare", what: "See what changed between two files or two months", doing: "Comparing", form: compareForm },
     validate: { sign: "check", name: "Check", what: "Test the data against your own rules", doing: "Checking", group: true, form: checkForm },
     anomalies: { sign: "problems", name: "Find problems", what: "Find what doesn't fit, like unknown customers", doing: "Searching", form: problemForm },
@@ -261,7 +287,7 @@
     const meta = h("p", {}, `${size(file.size)}, changed ${when(file.changed)}`), from = [sources.origin(split(id)[0]), sources.stored(split(id)[0])], sheet = h("section", { class: "sheet", "aria-label": "The first rows" }, skeleton());
     page("main").replaceChildren(h("div", { class: "view" },
       h("header", { class: "head" }, h("div", {}, h("h1", {}, label(split(id)[0])), meta),
-        h("div", { class: "actions" }, button("Open", () => openFile(file.id), "quiet", "window"), button("Show in folder", () => openFile(file.id, true), "quiet", "folder"), file.steps.length ? null : button("Remove", () => removeFile(file.id), "quiet", "bin"))),
+        h("div", { class: "actions" }, button("Open", () => openFile(file.id), "quiet", "window"), button("Show in folder", () => openFile(file.id, true), "quiet", "folder"), button("Columns", () => go("columns", id), "quiet", "tag"), button("Versions", () => go("versions", split(id)[0]), "quiet", "history"), file.steps.length ? null : button("Remove", () => removeFile(file.id), "quiet", "bin"))),
       from, h("div", { class: "work" }, sheet, h("aside", { class: "tools" }))));
     drawTools();
     try {
@@ -289,7 +315,7 @@
     const notes = Object.keys(data.notes).length ? explain({ command: "profile", files: [id], report: { warning: "", ...data.notes, columns: {}, row_count: 0, column_count: 0 } }).notes.filter(n => n.tone !== "info") : [];
     const isNumber = data.columns.map(c => c.kind === "number");
     const table = h("table", {},
-      h("thead", {}, h("tr", {}, h("th", { class: "row", scope: "col", title: "The row numbers Excel shows" }, h("span", { hidden: true }, "Row")), data.columns.map((c, i) => h("th", { scope: "col", class: isNumber[i] ? "right" : null }, c.name,
+      h("thead", {}, h("tr", {}, h("th", { class: "row", scope: "col", title: "The row numbers Excel shows" }, h("span", { hidden: true }, "Row")), data.columns.map((c, i) => h("th", { scope: "col", class: isNumber[i] ? "right" : null, title: c.meaning ?? null }, c.meaning ? h("span", { class: "explained" }, c.name) : c.name,
         h("small", {}, c.kind, c.missing ? h("span", { class: "gaps" }, `, ${number(c.missing)} missing`) : ""))))),
       h("tbody", {}, data.rows.map((row, i) => h("tr", {}, h("th", { class: "row", scope: "row" }, String(data.row_numbers[i])), row.map((value, j) => value === null || value === "" ? h("td", { class: isNumber[j] ? "right blank" : "blank" }, "blank")
         : h("td", { class: isNumber[j] ? "right" : null, title: String(value).length > 40 ? String(value) : null }, String(value)))))));
@@ -443,7 +469,7 @@
 
   // The only place where something is written to a database, so what happens there is said beforehand.
   function storeForm() {
-    const draft = work.draft, places = app.connections.filter(c => c.engine !== "odbc"), file = fileOf(work.file), sheet = split(work.file)[1];
+    const draft = work.draft, places = app.connections.filter(c => c.engine !== "odbc" && !app.engines[c.engine].program), file = fileOf(work.file), sheet = split(work.file)[1];
     if (!places.length) return { about: "Other programs find the table there, and colleagues can work with it.", ready: false, button: "Connect a database first", files: () => [], read: () => ({}), fields: button("Connect a database", () => go("add"), "", "plus") };
     draft.connection ??= places[0].id;
     draft.table ??= [stem(file.name), sheet].filter(Boolean).join(" ").replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_+|_+$/g, "").toLowerCase();
@@ -520,14 +546,14 @@
   function calculateForm() {
     const draft = work.draft, columns = columnsOf(work.file), numbers = columns.filter(c => c.kind === "number"), kind = draft.kind ?? (numbers.length ? "total" : "rows"), isList = kind === "list";
     draft.only ??= [];
-    const usable = kind === "different" ? columns : numbers, name = usable.find(c => c.name === draft.column)?.name ?? usable[0]?.name, dated = columns.some(c => c.kind === "date");
-    const what = kind === "rows" ? "number of rows" : `${kind === "different" ? "number of different" : kind} ${written(name || "")}`;
-    const kinds = [["rows", "The number of rows"], ...(numbers.length ? [["total", "The total"], ["average", "The average"], ["highest", "The highest value"], ["lowest", "The lowest value"]] : []), ["different", "How many different ones"], ["list", "The rows themselves"]];
+    const own = app.figures.find(f => kind === `=${f.name}`), usable = kind === "different" ? columns : numbers, name = usable.find(c => c.name === draft.column)?.name ?? usable[0]?.name, dated = columns.some(c => c.kind === "date");
+    const what = own ? own.name : kind === "rows" ? "number of rows" : `${kind === "different" ? "number of different" : kind} ${written(name || "")}`;
+    const kinds = [...app.figures.map(f => [`=${f.name}`, `${f.name}, your key figure`]), ["rows", "The number of rows"], ...(numbers.length ? [["total", "The total"], ["average", "The average"], ["highest", "The highest value"], ["lowest", "The lowest value"]] : []), ["different", "How many different ones"], ["list", "The rows themselves"]];
     return {
       about: "Exactly calculated from every row that you want to include.", button: "Calculate", files: () => [work.file], ready: columns.length > 0 && !draft.add,
       fields: [
         field("What do you want to know", select("", kinds, kind, chosen => change({ kind: chosen }))),
-        isList || kind === "rows" ? null : field("Of which column", select("", usable.map(c => [c.name, c.name]), name, column => change({ column }))),
+        isList || own || kind === "rows" ? null : field("Of which column", select("", usable.map(c => [c.name, c.name]), name, column => change({ column }))),
         isList ? field("Order them by", select("", [["", "As in the file"], ...columns.map(c => [c.name, `${c.name}, highest first`])], draft.sort || "", sort => change({ sort })))
           : field("For each", select("", [["", "Everything together"], ...(dated ? PERIODS.slice(1).reverse().map(([id, text]) => [`time:${id}`, text.slice(0, -1)]) : []), ...columns.map(c => [`column:${c.name}`, c.name])], draft.by || "", by => change({ by }))),
         !isList && draft.by?.startsWith("column:") ? field("Show", select("", [["", "All of them"], ["top", "The 10 highest"], ["bottom", "The 10 lowest"]], draft.show || "", show => change({ show }))) : null,
@@ -542,6 +568,78 @@
           only: draft.only, save: draft.save ? capital(title.replaceAll('"', "")) : null,
         };
       },
+    };
+  }
+
+  // The number a tool is about: a key figure, or something of a column.
+  const NUMBERS = [["total", "The total"], ["average", "The average"], ["highest", "The highest value"], ["lowest", "The lowest value"]];
+  function numberChoice(draft, columns, ask = "Which number") {
+    const numbers = columns.filter(c => c.kind === "number"), first = numbers.find(c => /amount|sales|revenue|total|umsatz|profit/i.test(c.name)) ?? numbers[0];
+    draft.kind ??= first ? /price|rate|rating|age|score/i.test(first.name) ? "average" : "total" : "rows";
+    const own = app.figures.find(f => draft.kind === `=${f.name}`), usable = draft.kind === "different" ? columns : numbers, name = usable.find(c => c.name === draft.column)?.name ?? (draft.kind === "different" ? usable[0] : first)?.name;
+    return {
+      text: own ? own.name : draft.kind === "rows" ? "number of rows" : `${draft.kind === "different" ? "number of different" : draft.kind} ${written(name ?? "")}`,
+      fields: [field(ask, select("", [...app.figures.map(f => [`=${f.name}`, `${f.name}, your key figure`]), ...(numbers.length ? NUMBERS : []), ["rows", "The number of rows"], ["different", "How many different ones"]], draft.kind, kind => change({ kind }))),
+        own || draft.kind === "rows" ? null : field("Of which column", select("", usable.map(c => [c.name, c.name]), name, column => change({ column })))],
+    };
+  }
+  const onlyRows = (draft, columns) => h("fieldset", {}, h("legend", {}, "Only rows where"), draft.only.length ? listed("condition", draft.only, only => ({ only })) : null, draft.only.length || draft.add ? null : h("p", { class: "hint" }, "All rows are used."), adder(CONDITIONS, columns, "condition", "is", text => ({ only: [...draft.only, text] })));
+
+  const AHEAD = { "": [3, 6, 12], day: [7, 14, 30], week: [4, 8, 13, 26], month: [3, 6, 12], quarter: [2, 4, 8], year: [1, 2, 3] };
+  function forecastForm() {
+    const draft = work.draft, columns = columnsOf(work.file), dated = columns.some(c => c.kind === "date"), { text, fields } = numberChoice(draft, columns);
+    draft.only ??= [];
+    draft.per ??= "month";
+    draft.steps = AHEAD[draft.per].includes(Number(draft.steps)) ? Number(draft.steps) : AHEAD[draft.per][draft.per === "month" ? 0 : 1];
+    return {
+      about: "Goes on with the direction and the usual course of the year. You also see how far off it would have been until now.", button: "Look ahead", files: () => [work.file], ready: dated && !draft.add,
+      fields: columns.length && !dated ? h("p", { class: "hint" }, "This file has no dates, so there is nothing that could go on.") : [...fields,
+        field("For each", select("", PERIODS.slice(1).map(([id, name]) => [id, name.slice(0, -1)]), draft.per, per => change({ per }))),
+        field("How far", select("", AHEAD[draft.per].map(n => [n, `The next ${amount(n, draft.per)}`.replace("next 1 ", "next ")]), draft.steps, steps => change({ steps }))), onlyRows(draft, columns)],
+      read: () => ({ what: text, per: draft.per, steps: draft.steps, only: draft.only }),
+    };
+  }
+
+  // What is compared or explained: a column with numbers, or one with a few values such as yes and no.
+  const fewValues = columns => columns.filter(c => c.kind === "text" || c.kind === "yes or no" || c.kind === "number");
+  function shareField(draft, columns, name) {
+    const chosen = columns.find(c => c.name === name);
+    return !chosen || chosen.kind === "number" ? null : field("The share of which value", h("input", { type: "text", maxlength: 100, value: draft.value ?? "", placeholder: "yes, returned, paid", onchange: event => change({ value: event.target.value.trim() }) }), "You can leave it empty if there are only two.");
+  }
+
+  function differenceForm() {
+    const draft = work.draft, columns = columnsOf(work.file), usable = fewValues(columns), first = columns.find(c => c.kind === "number" && /amount|sales|revenue|total|umsatz|profit|price/i.test(c.name)) ?? columns.find(c => c.kind === "number") ?? usable[0];
+    draft.only ??= [];
+    const what = draft.what ?? first?.name, groups = columns.filter(c => c.name !== what && c.different > 1 && (c.kind === "text" || c.kind === "yes or no" || c.kind === "ID" && c.different <= 30)), between = (groups.find(c => c.name === draft.between) ?? groups.find(c => c.different <= 12) ?? groups[0])?.name;
+    return {
+      about: "Two averages are never the same. This says whether the difference is more than chance, and how big it really is.", button: "Test it", files: () => [work.file], ready: Boolean(what && between) && !draft.add,
+      fields: columns.length && !groups.length ? h("p", { class: "hint" }, "This file has no column with groups, such as a region.") : [field("What to compare", select("", usable.map(c => [c.name, c.kind === "number" ? `Average ${c.name}` : c.name]), what, column => change({ what: column, value: "" }))), shareField(draft, columns, what),
+        field("Between which groups", select("", groups.map(c => [c.name, c.name]), between, column => change({ between: column }))), onlyRows(draft, columns)],
+      read: () => ({ what, between, value: draft.value || null, only: draft.only }),
+    };
+  }
+
+  function influencesForm() {
+    const draft = work.draft, columns = columnsOf(work.file), usable = fewValues(columns), first = columns.find(c => c.kind === "number" && /amount|sales|revenue|total|umsatz|profit|price/i.test(c.name)) ?? columns.find(c => c.kind === "number") ?? usable[0];
+    draft.only ??= [];
+    const what = draft.what ?? first?.name;
+    return {
+      about: "Every other column gets the part of the differences that it explains, together with all the others.", button: "Find out", files: () => [work.file], ready: Boolean(what) && !draft.add,
+      fields: [field("What do you want to understand", select("", usable.map(c => [c.name, c.name]), what, column => change({ what: column, value: "" }))), shareField(draft, columns, what), onlyRows(draft, columns)],
+      read: () => ({ what, value: draft.value || null, only: draft.only }),
+    };
+  }
+
+  function customersForm() {
+    const draft = work.draft, columns = columnsOf(work.file), dated = columns.filter(c => c.kind === "date"), like = (words, kinds) => columns.find(c => (!kinds || kinds.includes(c.kind)) && words.test(c.name)) ?? null, numbers = columns.filter(c => c.kind === "number");
+    draft.only ??= [];
+    const customer = draft.customer ?? like(/customer|client|kunde|member|user|account|buyer|patient|guest|email|company/i)?.name ?? "", amount_ = draft.amount ?? like(/amount|sales|revenue|total|umsatz|betrag|price/i, ["number"])?.name ?? "", product = draft.product ?? like(/product|item|article|sku|produkt|artikel|service|category/i)?.name ?? "";
+    return {
+      about: "Looks at every customer's purchases: how often, how much, and when the last one was.", button: "Look at the customers", files: () => [work.file], ready: Boolean(customer && dated.length) && !draft.add,
+      fields: columns.length && !dated.length ? h("p", { class: "hint" }, "This file has no dates, so nobody can tell who came back.") : [field("Who the customer is", select("", [...(customer ? [] : [["", "Choose a column"]]), ...columns.filter(c => c.kind !== "date").map(c => [c.name, c.name])], customer, column => change({ customer: column }))),
+        dated.length > 1 ? field("When they bought", select("", dated.map(c => [c.name, c.name]), draft.date ?? dated[0].name, date => change({ date }))) : null, field("What they paid", select("", [["", "Only count the purchases"], ...numbers.map(c => [c.name, c.name])], amount_, amount => change({ amount }))),
+        field("What they bought", select("", [["", "Leave it out"], ...columns.filter(c => c.kind !== "date").map(c => [c.name, c.name])], product, column => change({ product: column }))), onlyRows(draft, columns)],
+      read: () => ({ customer: written(customer), date: draft.date ? written(draft.date) : null, amount: amount_ ? written(amount_) : null, product: product ? written(product) : null, only: draft.only }),
     };
   }
 
@@ -592,15 +690,17 @@
   function cell(value) {
     if (value === null || typeof value !== "object") return [value ?? ""];
     const parts = [value.tone === "good" ? icon("good") : value.tone === "bad" ? icon("close") : null, value.text];
+    if (value.range) { const line = h("span", { class: "reach" }); ["--from", "--at", "--to"].forEach((name, i) => line.style.setProperty(name, value.range[i])); parts.push(line); }
     if (value.bar !== undefined) { const bar = h("span", { class: "bar" }); bar.style.setProperty("--part", value.bar); parts.push(bar); }
     return parts;
   }
 
+  const heated = (cell_, heat) => { if (heat !== undefined) cell_.style.setProperty("--heat", heat); return cell_; };
   function tableOf({ head, rows }) {
     const sides = head.map(column => column.right ? "right" : "");
     return h("div", { class: "scroll", tabindex: 0, role: "region", "aria-label": "Table" }, h("table", { class: rows.length > 8 ? "long" : null },
       h("thead", {}, h("tr", {}, head.map((column, i) => h("th", { scope: "col", class: sides[i] || null }, column.label)))),
-      h("tbody", {}, rows.map(row => h("tr", {}, row.map((value, i) => h("td", { class: [sides[i], value?.tone, value?.strong && "strong"].filter(Boolean).join(" ") || null }, cell(value))))))));
+      h("tbody", {}, rows.map(row => h("tr", {}, row.map((value, i) => heated(h("td", { class: [sides[i], value?.tone, value?.strong && "strong", value?.heat !== undefined && "heated"].filter(Boolean).join(" ") || null }, cell(value)), value?.heat)))))));
   }
 
   async function drawReport(id) {
@@ -616,7 +716,7 @@
         h("div", { class: "kind" }, h("span", {}, `${report.step}: ${about}`), h("span", {}, capital(when(entry.made)))),
         h("h1", {}, report.headline), report.detail ? h("p", { class: "detail" }, report.detail) : null,
         report.notes.length ? h("div", { class: "notes" }, report.notes.map(note => noteBox(note, again))) : null,
-        report.sections.map(part => h("section", { class: "part" }, h("h2", {}, part.title), part.text ? h("p", {}, part.text) : null, part.table ? tableOf(part.table) : null))),
+        report.sections.map(part => h("section", { class: "part" }, h("h2", {}, part.title), part.text ? h("p", {}, part.text) : null, part.page ? h("iframe", { class: "made-page", title: part.title, sandbox: "allow-scripts allow-downloads", src: `/made?file=${encodeURIComponent(part.page)}&${entry.id}` }) : null, part.table ? tableOf(part.table) : null))),
       h("aside", { class: "tools" }, h("div", { class: "panel" },
         report.files.length ? h("div", {}, h("h2", {}, report.files.length === 1 ? "The new file" : "New files"), h("ul", { class: "made" }, report.files.map(f => h("li", {}, icon("sheet"), h("b", {}, f.name), h("p", {}, f.what), h("div", { class: "links" }, fileOf(f.id) ? link("Look at it here", () => go("file", f.id)) : null, link("Open", () => openFile(f.id)), link("Show in folder", () => openFile(f.id, true))))))) : null,
         report.next.length ? h("div", {}, h("h2", {}, "What next"), h("div", { class: "steps" }, report.next.map(step))) : null,
@@ -655,7 +755,24 @@
   }
   const isDark = () => (document.documentElement.dataset.theme ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
   const toFrame = message => page("iframe")?.contentWindow.postMessage(message, "*");
-  const greet = () => toFrame({ pandexai: "host", bar: true, theme: isDark() ? "dark" : "light", look: look() });
+  const greet = () => toFrame({ pandexai: "host", bar: true, theme: isDark() ? "dark" : "light", look: look(), color: app.settings.color || "#0c7a74" });
+
+  function talkButton(id) {
+    const { open: waiting = 0, new: fresh = 0 } = app.comments[id] ?? {};
+    return button(waiting ? `Comments (${waiting})` : "Comments", () => talk.isOpen() ? talk.hide() : talk.show(id), `quiet talking${fresh ? " fresh" : ""}`, "ask");
+  }
+
+  // A dashboard for a meeting: as slides, as a document, as a PDF, or its numbers.
+  const saveAs = attempt(async info => {
+    const kind = await ask(`Save “${info.title}” as`, "PowerPoint and Word get real charts, which can be changed there.", [["pptx", "PowerPoint", ""], ["docx", "Word", ""], ["pdf", "PDF", ""], ["xlsx", "Excel, only the numbers", ""], ["mail", "Send it by mail at a fixed time", ""], ["print", "Print it", ""], ["tab", "Open it in a tab of its own", ""], [null, "Cancel", "quiet"]]);
+    if (!kind) return;
+    if (kind === "print") return toFrame({ pandexai: "print" });
+    if (kind === "tab") return void open(`/dashboard/${info.id}`, "_blank", "noopener");
+    if (kind === "mail") return go("mailings", `new|${info.id}`);
+    tell("Making the file. The first time takes longer, because something small has to be downloaded.");
+    const { files: [made] } = await call("/api/dashboard/files", { id: info.id, kinds: [kind] });
+    tell(`The ${made.kind} file is ready.`, "Open it", () => openFile(made.file));
+  });
 
   async function drawDashboard(id) {
     let info = app.dashboards.find(d => d.id === id);
@@ -663,10 +780,11 @@
     const frame = h("iframe", { title: info.title, sandbox: "allow-scripts allow-modals allow-downloads", allow: "clipboard-write" }), meta = h("p", { role: "status" }, "Getting the newest numbers"), notes = h("div", {});
     const share = sharing(info, () => { if (info.shared && !app.team.on) tell("Your team can open it as soon as sharing is on.", "Turn it on", () => go("team")); });
     const actions = h("div", { class: "actions" }), edit = on => actions.replaceChildren(...(on ? [button("Cancel", () => { edit(false); show(info); }, "quiet"), button("Save changes", () => toFrame({ pandexai: "save" }), "main")] : [
-        share, button("Edit", () => { edit(true); toFrame({ pandexai: "edit" }); }, "quiet", "edit"), button("Alert", () => go("alerts", `new|${id}`), "quiet", "alerts"), button("Print", () => toFrame({ pandexai: "print" }), "quiet", "print"),
-        button("Open in a tab", () => open(`/dashboard/${id}`, "_blank", "noopener"), "quiet", "window"), button("Remove", attempt(async () => { const { undo } = await call("/api/dashboard/remove", { id }); await refresh(); go("home"); tell(`${info.title} is removed.`, "Undo", attempt(async () => { await call("/api/undo", { undo }); await refresh(); go("dashboard", id); })); }), "quiet", "bin")]));
+        share, button("Edit", () => { edit(true); toFrame({ pandexai: "edit" }); }, "quiet", "edit"), button("Alert", () => go("alerts", `new|${id}`), "quiet", "alerts"), talkButton(id), button("Save as", () => saveAs(info), "quiet", "download"), button("Remove", attempt(async () => { const { undo } = await call("/api/dashboard/remove", { id }); await refresh(); go("home"); tell(`${info.title} is removed.`, "Undo", attempt(async () => { await call("/api/undo", { undo }); await refresh(); go("dashboard", id); })); }), "quiet", "bin")]));
     edit(false);
-    page("main").replaceChildren(h("div", { class: "board" }, h("header", { class: "head" }, h("div", {}, h("h1", {}, info.title), meta), actions), notes, frame));
+    talk.about([]);
+    page("main").replaceChildren(h("div", { class: "board" }, h("header", { class: "head" }, h("div", {}, h("h1", {}, info.title), meta), actions), notes, h("div", { class: "beside" }, frame, talk.panel)));
+    if (talk.isOpen()) talk.show(id);
     const show = fresh => {
       info = Object.assign(info, { problem: undefined }, fresh);
       page(".board h1").textContent = info.title;
@@ -691,8 +809,10 @@
   addEventListener("message", event => {
     if (event.source !== page("iframe")?.contentWindow || !event.data?.pandexai) return;
     if (event.data.pandexai === "ready") greet();
+    if (event.data.pandexai === "titles" && shown.startsWith("dashboard|")) return talk.about(event.data.titles.map(String));
     if (shown.startsWith("dashboard|")) drawDashboard.message(event.data);
     if (shown.startsWith("sql|")) worksheets.message(event.data);
+    if (shown.startsWith("pivot|")) pivots.message(event.data);
   });
 
   // ---------------------------------------------------------------- settings
@@ -761,13 +881,13 @@
       const first = app.files.find(f => !f.steps.length) || app.files[0];
       if (first) return location.replace(`#file=${encodeURIComponent(first.id)}`);
     }
-    const views = { home: drawStart, add: sources.draw, sql: worksheets.draw, prepare: prepare.draw, links: links.draw, alerts: alerts.draw, file: drawFile, report: drawReport, reports: drawReports, dashboard: drawDashboard, team: team.draw, settings: drawSettings };
+    const views = { home: drawStart, add: sources.draw, sql: worksheets.draw, python: python.draw, prepare: prepare.draw, links: links.draw, figures: figures.draw, pivot: pivots.draw, mailings: mailings.draw, versions: versions.draw, columns: versions.drawColumns, alerts: alerts.draw, file: drawFile, report: drawReport, reports: drawReports, dashboard: drawDashboard, team: team.draw, settings: drawSettings };
     const isNew = shown !== `${name}|${value}`;
     prepare.close();
     shown = `${name}|${value}`;
     if (name !== "team") team.leave();
     drawSide();
-    const titles = { add: () => "Add data", sql: () => "SQL", links: () => "Linked tables", alerts: () => "Alerts", prepare: () => `Prepare ${label(value)}`, file: () => label(value), report: () => "Report", reports: () => "Reports", team: () => "Team", settings: () => "Settings", dashboard: () => app.dashboards.find(d => d.id === value)?.title };
+    const titles = { add: () => "Add data", sql: () => "SQL", python: () => "Python", links: () => "Linked tables", figures: () => "Key figures", pivot: () => "Pivot table", mailings: () => "Scheduled mails", versions: () => value ? `Older versions of ${label(value)}` : "Older versions", columns: () => `Columns of ${label(value)}`, alerts: () => "Alerts", prepare: () => `Prepare ${label(value)}`, file: () => label(value), report: () => "Report", reports: () => "Reports", team: () => "Team", settings: () => "Settings", dashboard: () => app.dashboards.find(d => d.id === value)?.title };
     document.title = [titles[name]?.(), "PandexAI"].filter(Boolean).join(", ");
     attempt(async () => (views[name] || drawStart)(value))();
     chat.moved();
@@ -776,16 +896,23 @@
 
   const sources = createSources({
     h, icon, button, link, field, select, call, attempt, tell, trouble, go, app, refresh, chooseFiles, when, amount, number, label, shown: () => shown,
-    redraw: () => { if (shown?.startsWith("file|")) draw(); }, openQuestion: (query, on) => worksheets.open(query, on),
+    redraw: () => { if (shown?.startsWith("file|")) draw(); }, openQuestion: (query, on) => worksheets.open(query, on), madeByPython: source => python.origin(source),
   });
+  const python = createPython({ h, icon, button, link, call, attempt, tell, choose: ask, go, app, refresh, when, amount, number, preview, usualFile, shown: () => shown });
   const worksheets = createWorksheets({ h, icon, button, link, select, call, attempt, tell, trouble, choose: ask, go, app, refresh, when, amount, number, toFrame, field, shown: () => shown });
   const prepare = createPrepare({ h, icon, button, link, field, select, call, attempt, tell, trouble, choose: ask, go, app, refresh, amount, number, label, preview, conditions: CONDITIONS, shown: () => shown });
   const links = createLinks({ h, icon, button, link, select, call, attempt, tell, trouble, go, refresh, amount, number, label, shown: () => shown });
-  const alerts = createAlerts({ h, icon, button, link, field, select, call, attempt, tell, trouble, go, app, refresh, when, amount, label, preview, conditions: CONDITIONS, shown: () => shown });
+  const alerts = createAlerts({ h, icon, button, link, field, select, call, attempt, tell, trouble, go, app, refresh, when, amount, label, preview, usualFile, conditions: CONDITIONS, shown: () => shown });
+  const figures = createFigures({ h, icon, button, link, field, select, call, attempt, tell, trouble, choose: ask, go, app, refresh, amount, label, preview, usualFile, shown: () => shown });
+  const pivots = createPivots({ h, icon, button, link, field, select, call, attempt, tell, choose: ask, go, app, refresh, amount, number, label, openFile, toFrame, usualFile, shown: () => shown });
+  const mailings = createMailings({ h, icon, button, link, field, select, call, attempt, tell, trouble, go, app, refresh, when, shown: () => shown });
+  const versions = createVersions({ h, icon, button, link, call, attempt, tell, choose: ask, go, app, refresh, when, amount, label, paper, reports, openFile, shown: () => shown });
+  const talk = createTalk({ isOwner: true, changed: some => { const { id } = { id: where().value }; app.comments[id] = { open: some.filter(c => !c.done).length, new: 0 }; drawSide(); page(".talking")?.replaceWith(talkButton(id)); },
+    send: async (dashboard, message) => (await call(!message ? "/api/comments" : `/api/comments/${message.do}`, { dashboard, ...message })).comments });
   const team = createSharing({ h, icon, button, link, field, select, call, attempt, tell, trouble, choose: ask, go, app, refresh, when, amount, label, sharing, shown: () => shown });
   const chat = createChat({
     h, icon, button, link, field, call, attempt, tell, trouble, go, where, label, app, refresh, columnsOf, known: reports, openQuestion: query => worksheets.open(query),
-    tools: { ...TOOLS, prepare: { ...TOOLS.prepare, doing: "Preparing" }, sql: { sign: "sql", name: "SQL", doing: "Asking" }, fetch: { sign: "refresh", name: "Fetched again", doing: "Fetching" }, alerts: { sign: "alerts", name: "Alert", doing: "Setting the alert" } },
+    tools: { ...TOOLS, prepare: { ...TOOLS.prepare, doing: "Preparing" }, sql: { sign: "sql", name: "SQL", doing: "Asking" }, fetch: { sign: "refresh", name: "Fetched again", doing: "Fetching" }, alerts: { sign: "alerts", name: "Alert", doing: "Setting the alert" }, figures: { sign: "figures", name: "Key figure", doing: "Trying the key figure" } },
     describe: entry => explain(entry, navigator.language), changed: () => { drawSide(); drawTools(); },
   });
 

@@ -1,0 +1,61 @@
+/* Pivot tables: the columns are little tags that can be picked up and put somewhere else. */
+.begin { display: grid; grid-template-columns: minmax(0, 360px) auto; align-items: end; justify-content: start; gap: 12px; margin-bottom: 26px; }
+.watched h2 .title { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.watched h2 .title:hover { text-decoration: underline; text-underline-offset: 3px; }
+input.naming { width: min(520px, 100%); margin: -6px 0 0 -10px; padding: 3px 10px; border-color: transparent; border-radius: 8px; background: none; color: var(--ink); font: 600 26px/1.25 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: -0.012em; }
+input.naming:hover { border-color: var(--control); }
+input.naming:focus-visible { background: var(--paper); }
+
+.work:has(.pivoting) { grid-template-columns: minmax(0, 1fr) 372px; }
+.pivoting { min-height: 460px; transition: opacity 160ms; }
+.pivoting.later { opacity: 0.55; }
+.pivoting iframe { display: block; width: calc(100% - 48px); height: calc(100dvh - 142px); min-height: 460px; border: 0; }
+.pivoting .getting { padding: 30px 16px; color: var(--ink-3); }
+
+.pivot-panel { gap: 16px; }
+.pivot-panel h3 { display: flex; align-items: center; gap: 7px; margin: 0 0 6px; color: var(--ink-2); font: 500 13px/1.3 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+.pivot-panel h3 .icon { width: 15px; height: 15px; color: var(--ink-3); }
+.field-list { display: grid; gap: 10px; }
+.fields { display: grid; gap: 12px; max-height: 250px; margin: 0 -8px; padding: 2px 8px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--control) transparent; }
+.tags { display: flex; flex-wrap: wrap; gap: 5px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 30px; padding: 4px 11px 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); font-size: 14px; line-height: 1.3; text-align: left; cursor: grab; user-select: none; transition: background-color 120ms, border-color 120ms; }
+.chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip .icon { flex: none; width: 15px; height: 15px; color: var(--ink-3); }
+.chip.used { border-color: transparent; background: var(--band); }
+.chip.used span { font-weight: 600; }
+@media (hover: hover) { .chip:hover { border-color: var(--control); background: var(--press); } }
+.zones { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.zone { position: relative; min-width: 0; min-height: 96px; padding: 10px; border-radius: 10px; background: var(--band); box-shadow: inset 0 0 0 1px transparent; transition: box-shadow 120ms; }
+.zone.over { box-shadow: inset 0 0 0 2px var(--accent); }
+.zone ul { display: grid; gap: 5px; }
+.zone li { position: relative; min-width: 0; }
+.zone .chip { justify-content: space-between; width: 100%; padding: 4px 6px 4px 10px; }
+.zone .hint { font-size: 13px; }
+.zone .mark { height: 3px; margin: -1px 0; border-radius: 2px; background: var(--accent); }
+.chip.ghost { position: fixed; top: 0; left: 0; z-index: 30; max-width: 220px; border-color: transparent; box-shadow: 0 12px 28px -10px oklch(0.2 0.04 190 / 0.5); pointer-events: none; }
+.pulling, .pulling * { cursor: grabbing !important; user-select: none; }
+.chip-menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 20; display: grid; min-width: 190px; max-height: 340px; padding: 6px; overflow: auto; border-radius: 10px; background: var(--paper); box-shadow: 0 0 0 1px var(--line), 0 18px 40px -16px oklch(0.2 0.04 190 / 0.5); }
+.chip-menu p { padding: 5px 10px 3px; color: var(--ink-3); font-size: 13px; }
+.chip-menu hr { width: calc(100% - 12px); margin: 5px 6px; border: 0; border-top: 1px solid var(--line); }
+.chip-menu button { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; padding: 4px 10px; border: 0; border-radius: 7px; background: none; color: var(--ink); font-size: 14px; text-align: left; cursor: pointer; }
+.chip-menu button .icon { width: 15px; height: 15px; color: var(--good); }
+.chip-menu button.on { font-weight: 600; }
+.chip-menu button:hover, .chip-menu button:focus-visible { background: var(--press); }
+
+dialog.wide { width: min(1080px, calc(100vw - 48px)); max-width: none; }
+.behind-rows { min-width: 0; margin-top: 14px; }
+.behind-rows .data { max-height: min(56dvh, 560px); min-height: 120px; border: 1px solid var(--line); border-radius: 8px; }
+.behind-rows .hint { margin-top: 8px; }
+/* The table stays in sight while columns are moved: beside them as long as it fits, and above them on a phone. */
+@container page (max-width: 908px) {
+  .work:has(.pivoting) { grid-template-columns: minmax(0, 1fr) 292px; gap: 14px; }
+  .work:has(.pivoting) .tools { order: 1; }
+  .pivoting iframe { width: calc(100% - 40px); }
+  .zones { grid-template-columns: minmax(0, 1fr); }
+}
+@container page (max-width: 640px) {
+  .work:has(.pivoting) { grid-template-columns: minmax(0, 1fr); }
+  .pivoting { min-height: 340px; }
+  .pivoting iframe { height: 56dvh; min-height: 340px; }
+  .zones { grid-template-columns: 1fr 1fr; }
+}

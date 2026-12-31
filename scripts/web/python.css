@@ -1,0 +1,46 @@
+/* The Python pages: one sheet of code below the other, each with what it has put out. */
+.desk.pages { grid-template-rows: auto minmax(0, 1fr); }
+.topline { display: flex; align-items: end; justify-content: space-between; gap: 16px; }
+.topline .ways { display: flex; flex: none; align-items: center; gap: 6px; padding-bottom: 6px; }
+.cells { display: grid; align-content: start; gap: 20px; min-height: 0; margin: 0 -28px; padding: 0 28px 40px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--control) transparent; }
+.cell { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; scroll-margin: 16px; }
+.cell .code { height: auto; min-height: 0; max-height: none; resize: none; overflow-y: hidden; }
+.cell .bar { padding: 6px 8px 6px 10px; }
+.cell .bar .iconly { opacity: 0; transition: opacity 120ms; }
+.cell:hover .bar .iconly, .cell:focus-within .bar .iconly { opacity: 1; }
+.cell .bar .iconly .icon { width: 16px; height: 16px; }
+.cell .state { color: var(--ink-3); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.putout { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 12px; padding: 0 2px 0 18px; border-left: 2px solid var(--line); }
+.putout:empty { display: none; }
+.is-old .putout { opacity: 0.62; }
+.putout > * { max-width: 100%; }
+.printed { max-height: 440px; margin: 0; overflow: auto; font: 400 13.5px/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; }
+.tablet { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.tablet .data { max-height: 372px; border-radius: 12px; background: var(--paper); box-shadow: var(--lift); }
+.tablet .data thead th { padding: 9px 14px; font-weight: 600; }
+.tablet .data table { width: auto; min-width: 0; }
+.drawing { display: grid; justify-items: start; gap: 6px; margin: 0; }
+.drawing img { display: block; max-width: min(100%, 860px); height: auto; border-radius: 12px; background: white; box-shadow: var(--lift); }
+.drawing a { font-size: 13.5px; }
+.saved-file { display: flex; align-items: center; gap: 9px; }
+.saved-file .icon { flex: none; color: var(--good); }
+.mistake { display: grid; justify-items: start; gap: 8px; width: 100%; max-width: 860px; padding: 14px 16px; border-radius: 12px; background: var(--bad-soft); }
+.mistake p:has(> .icon) { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 9px; }
+.mistake .icon { color: var(--bad); }
+.mistake b { font-weight: 600; overflow-wrap: anywhere; }
+.mistake .where { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; color: var(--ink-2); }
+.mistake code { font: 400 13.5px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; overflow-wrap: anywhere; color: var(--ink); }
+.mistake .button .icon { color: inherit; }
+.mistake .hint { margin-top: 8px; }
+.mistake summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
+.mistake details { width: 100%; }
+.mistake .printed { margin-top: 8px; max-height: 320px; }
+.another { display: flex; }
+.table .size { grid-column: 2; padding-right: 6px; color: var(--ink-3); font-size: 12.5px; white-space: nowrap; }
+.table:has(.size) { grid-template-columns: minmax(0, 1fr) auto; }
+.hello code { font: 400 0.93em ui-monospace, "Cascadia Mono", Consolas, monospace; }
+@media (hover: none) { .cell .bar .iconly { opacity: 1; } }
+@container page (max-width: 820px) {
+  .cells { margin: 0; padding: 0 0 24px; overflow: visible; }
+  .topline { flex-wrap: wrap; }
+}

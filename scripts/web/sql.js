@@ -101,7 +101,7 @@ function createWorksheets({ h, icon, button, link, select, call, attempt, tell, 
     };
     editor.wrote = wrote;
     paint();
-    const places = [["", "The files in this folder"], ...app.connections.map(c => [c.id, `${c.name} (${app.engines[c.engine].name})`])];
+    const places = [["", "The files in this folder"], ...app.connections.filter(c => !app.engines[c.engine].program).map(c => [c.id, `${c.name} (${app.engines[c.engine].name})`])];
     if (sheet.on && !app.connections.some(c => c.id === sheet.on)) places.push([sheet.on, "A database that isn't connected any more"]);
     return h("div", { class: "asker" }, h("div", { class: "code" }, lines, h("div", { class: "field-of-code" }, colors, box)),
       h("div", { class: "bar" }, button("Run", run, "main", "run"), h("kbd", {}, "Ctrl Enter"), h("span", { class: "gap" }),

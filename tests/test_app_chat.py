@@ -19,6 +19,8 @@ import storage
 from app_ai import Connection
 from app_alerts import Alerts
 from app_chat import TOOLS, Chat, brief, unknown_numbers, wrong_input
+from app_columns import Columns
+from app_figures import Figures
 from app_prepare import Prepare
 from app_sources import Sources
 from app_sql import Worksheets
@@ -65,7 +67,7 @@ def folder(tmp_path):
 def chat_in(folder, connection):
     workspace = Workspace(folder)
     sources = Sources(workspace, os.path.join(folder, ".home"))
-    return Chat(workspace, connection, sources, Worksheets(workspace, sources), Prepare(workspace), Alerts(workspace, os.path.join(folder, ".home")))
+    return Chat(workspace, connection, sources, Worksheets(workspace, sources), Prepare(workspace), Alerts(workspace, os.path.join(folder, ".home")), Figures(workspace), Columns(workspace))
 
 
 @pytest.fixture
@@ -453,6 +455,27 @@ def test_linked_tables_and_alerts(chat, connection, fake, folder):
     assert log[2]["alert"] == kept["Weak month"]["id"] and log[2]["title"] == "Weak month" and "below 500" in log[2]["about"]
 
 
+def test_key_figures_forecasts_and_statistics(chat, connection, fake, folder):
+    claude(connection)
+    days = pd.date_range("2024-01-01", "2025-06-30")
+    pd.DataFrame({"day": days.strftime("%Y-%m-%d"), "customer": [f"C{i % 40}" for i in range(len(days))], "region": ["North" if i % 3 else "South" for i in range(len(days))], "amount": [100 + (i % 7) * 5 + (30 if i % 3 else 0) for i in range(len(days))]}).to_csv(folder / "orders.csv", index=False)
+    fake.script = [
+        [("define_figure", {"file": "orders.csv", "name_of_it": "Average order", "formula": "total amount / number of rows", "unit": "€"}), ("define_figure", {"file": "orders.csv", "name_of_it": "Wrong", "formula": "total nothing", "unit": ""})],
+        [("calculate", {"file": "orders.csv", "what": ["Average order"]}), ("look_ahead", {"file": "orders.csv", "what": "total amount", "per": "month", "steps": 2, "only": []})],
+        [("compare_groups", {"file": "orders.csv", "what": "amount", "between": "region", "value": "", "only": []}), ("what_influences", {"file": "orders.csv", "what": "amount", "value": "", "only": []}), ("look_at_customers", {"file": "orders.csv", "only": []})], "Done.",
+    ]
+    log = ask(chat, "Explain my sales")
+    assert [e["state"] for e in log if e["who"] == "step"] == ["done", "failed", "done", "done", "done", "done", "done"]
+    kept, refused = results(fake.requests[1])
+    average, ahead = results(fake.requests[2])
+    groups, influences, customers = results(fake.requests[3])
+    assert "Average order is kept" in kept and "nothing" in refused and [f["name"] for f in chat.figures.public()["figures"]] == ["Average order"]
+    assert '"units":{"Average order":"€"}' in average and '"low":' in ahead and '"tried_out":' in ahead
+    assert '"says":"real"' in groups and '"explained_percent"' in influences and '"came_back"' in customers
+    ask(chat, "And now?")
+    assert "Average order = total amount / number of rows" in "".join(part["text"] for m in fake.requests[-1]["messages"] if m["role"] == "user" for part in m["content"] if part["type"] == "text")
+
+
 def test_only_known_sources_are_fetched_again(chat, connection, fake, folder, monkeypatch):
     claude(connection)
     fetched = []
@@ -519,7 +542,7 @@ def test_two_windows_and_one_that_comes_late(chat, connection, fake):
 
 
 def test_every_tool_does_what_a_button_does():
-    assert {t["step"] for t in TOOLS} == {*COMMANDS, "dashboard", "prepare", "sql", "fetch", "alerts"}
+    assert {t["step"] for t in TOOLS} == {*COMMANDS, "dashboard", "prepare", "sql", "fetch", "alerts", "figures"}
     for tool in TOOLS:
         _self, _step, _room, *wanted = inspect.signature(getattr(Chat, f"_{tool['name']}")).parameters.values()
         assert [p.name for p in wanted] == list(tool["schema"]["properties"]), tool["name"]
@@ -645,6 +668,7 @@ def test_finding_and_downloading_a_free_model(connection, fake, monkeypatch):
     connection.start_download("qwen3.5:4b")
     with pytest.raises(Problem, match="already"):
         connection.start_download("qwen3.5:4b")
+    assert fake.pulling.wait(5)  # stopped any earlier, there would be nobody to hang up on
     connection.stop_download()
     assert fake.hung_up.wait(5) and connection.status()["download"]["state"] == "stopped" and connection.status()["kind"] is None
     fake.hold.clear()

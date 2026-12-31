@@ -139,7 +139,7 @@ a { color: var(--accent-ink); text-underline-offset: 3px; }
 .field { display: grid; gap: 6px; }
 .field > span, .field > label, legend { font-weight: 500; }
 .hint { color: var(--ink-3); font-size: 13px; }
-input[type="text"], input[type="password"], input[type="number"], select, textarea {
+input[type="text"], input[type="password"], input[type="number"], input[type="time"], input[type="search"], select, textarea {
   width: 100%; min-height: 38px; padding: 7px 11px; border: 1px solid var(--control); border-radius: 9px; background: var(--paper);
 }
 input::placeholder { color: var(--ink-3); }

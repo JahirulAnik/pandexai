@@ -117,8 +117,8 @@ def kind_of(path):
     for beginning, kind in ((b"\xd0\xcf\x11\xe0", "xls"), (b"PAR1", "parquet"), (b"SQLite format 3\0", "db"), (b"\x1f\x8b", "gz")):
         if start.startswith(beginning):
             return kind
-    if start.startswith(b"%PDF"):
-        raise ValueError("This is a PDF. Tables in a PDF can't be read reliably. Ask for the numbers as Excel or CSV.")
+    if b"%PDF-" in start[:1024]:
+        return "pdf"
     text = start.decode("utf-8", "replace").lstrip("\ufeff \t\r\n").lower()
     if text[:1] in "{[" and text:
         return "json"
@@ -177,6 +177,8 @@ def read_web(source, folder, for_look=False):
         result["name"] = re.split(r"\s[-|–]\s", " ".join(title[1].split()))[0] if title else result["name"]
         result["tables"] = [_describe(f"Table {i}", df) for i, df in enumerate(tables, start=1)]
         return {**result, "data": tables[_which_table(source, tables)]}
+    if kind == "pdf":
+        return {**result, **read_pdf(path, source)}
     if kind in ("json", "xml"):
         return {**result, "data": _records(path, kind)}
     named = f"{path}.{kind}"
@@ -184,6 +186,25 @@ def read_web(source, folder, for_look=False):
     if kind in ("xlsx", "xls", "xlsb", "ods", "db"):
         result["tables"] = _describe_sheets(named) if for_look else []
     return {**result, "path": named}
+
+
+def read_pdf(path, source):
+    """The tables of a PDF, and the one that was chosen."""
+    from pdf_tables import tables_in
+
+    tables = tables_in(path)
+    chosen = _which_table(source, [t["data"] for t in tables])
+    return {"tables": [_describe(t["name"], t["data"]) for t in tables], "data": tables[chosen]["data"]}
+
+
+def read_file(source):
+    """A PDF on this computer. Every other kind of file can simply be added."""
+    path = source["path"]
+    if not os.path.isfile(path):
+        raise ValueError(f"There is no file '{path}'.")
+    if kind_of(path) != "pdf":
+        raise ValueError(f"'{os.path.basename(path)}' isn't a PDF. Put it into the folder and use it as it is.")
+    return {"name": source.get("name") or os.path.splitext(os.path.basename(path))[0], "kind": "pdf", **read_pdf(path, source)}
 
 
 def _which_table(source, tables):
@@ -196,7 +217,7 @@ def _which_table(source, tables):
             return number
         same = [i for i, df in enumerate(tables) if list(df.columns) == wanted]
         if not same:
-            raise ValueError(f"The page has {len(tables)} tables, and table {source['table']} isn't there any more, or it has other columns now.")
+            raise ValueError(f"There are {len(tables)} tables, and table {source['table']} isn't there any more, or it has other columns now.")
         return same[0]
     return max(range(len(tables)), key=lambda i: tables[i].size)
 
@@ -613,10 +634,21 @@ def look(source, connection=None, secret=None):
         if source.get("table") or source.get("query"):
             return {"kind": engine, "tables": [{"name": source.get("table"), **run_query(source, connection, secret, SAMPLE_ROWS, _first_rows)}]}
         return {"kind": engine, "tables": ask_database(connection, secret, lambda opened: list_tables(opened, engine, connection))}
+    if source["kind"] == "program":
+        from programs import first_rows, list_of
+
+        if not source.get("table"):
+            return {"kind": connection["engine"], "tables": list_of(connection, secret)}
+        first = first_rows(connection, secret, source["table"], SAMPLE_ROWS)
+        kinds = ["number" if pd.api.types.is_numeric_dtype(first[c]) and not pd.api.types.is_bool_dtype(first[c]) else "text" for c in first.columns]
+        return {"kind": connection["engine"], "tables": [{"name": source["table"], "columns": [str(c) for c in first.columns], "kinds": kinds, "rows": json_safe(first.astype(object).where(first.notna(), None).to_numpy().tolist())}]}
     if source["kind"] == "folder":
         path, names = folder_files(source)
         first = open_table(os.path.join(path, names[0]))[0]
         return {"kind": "folder", "name": os.path.basename(os.path.normpath(path)), "files": names, "tables": [_describe(names[0], first)]}
+    if source["kind"] == "file":
+        found = read_file(source)
+        return {k: found[k] for k in ("kind", "name", "tables")}
     with tempfile.TemporaryDirectory() as folder:
         found = read_web(source, folder, for_look=True)
         if "data" in found and not found["tables"]:
@@ -632,8 +664,16 @@ def fetch(source, stem, connection=None, secret=None):
     if source["kind"] == "database":
         path = f"{stem}.csv"
         return read_database(source, connection, secret, path)
+    if source["kind"] == "program":
+        from programs import read_program
+
+        limit = min(int(source.get("limit") or MAX_ROWS), MOST_ROWS)
+        df, is_cut = read_program(connection, secret, source.get("table"), source.get("days"), limit)
+        path = f"{stem}.csv"
+        df.to_csv(path, index=False, encoding="utf-8")
+        return {"path": path, "kind": connection["engine"], "row_count": len(df), "column_count": len(df.columns), **({"limited_to": limit} if is_cut else {})}
     with tempfile.TemporaryDirectory() as folder:
-        found = read_folder(source) if source["kind"] == "folder" else read_web(source, folder)
+        found = {"folder": read_folder, "file": read_file}[source["kind"]](source) if source["kind"] in ("folder", "file") else read_web(source, folder)
         if "data" in found:
             path, df = f"{stem}.csv", found["data"]
             df.to_csv(path, index=False, encoding="utf-8")
@@ -643,7 +683,7 @@ def fetch(source, stem, connection=None, secret=None):
             sheet = source.get("table")
             df = load_dataframe(f"{path}::{sheet}" if sheet else path)[0]
     report = {"path": path, "kind": found["kind"], "row_count": len(df), "column_count": len(df.columns)}
-    if found["kind"] == "html":
+    if found["kind"] in ("html", "pdf"):
         report["columns"] = [str(c) for c in df.columns]
     return {**report, **{k: found[k] for k in ("files", "columns_not_in_every_file") if k in found}}
 

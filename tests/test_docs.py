@@ -10,7 +10,7 @@ SUBCOMMANDS = re.findall(r"^\| (\w+) \| scripts/", ROUTER, re.MULTILINE)
 
 
 def test_every_entry_script_is_a_subcommand():
-    scripts = {p.stem for p in (REPO_ROOT / "scripts").glob("*.py") if "__main__" in p.read_text(encoding="utf-8")}
+    scripts = {p.stem for p in (REPO_ROOT / "scripts").glob("*.py") if 'if __name__ == "__main__"' in p.read_text(encoding="utf-8")}
     assert set(SUBCOMMANDS) == scripts
 
 

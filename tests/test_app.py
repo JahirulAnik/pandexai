@@ -3,6 +3,7 @@ buttons are the ones the other tests cover, so here a few runs on real data are 
 import http.client
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -373,7 +374,7 @@ def test_a_file_goes_through_the_whole_app(client, tmp_path):
 def test_the_reason_arrives_when_something_is_refused(client, tmp_path, monkeypatch):
     # The answer comes while a big file is still on its way.
     for size in (2, 5_000_000):
-        status, answer, _answer = client("PUT", "/api/file?name=scan.pdf", bytes(size))
+        status, answer, _answer = client("PUT", "/api/file?name=scan.exe", bytes(size))
         assert status == 400 and "something else" in answer["error"]
         assert client("PUT", "/api/file?name=scan.csv", bytes(size), {"X-Pandexai": "app"})[0] == 403
     monkeypatch.setattr(app_server, "MAX_MESSAGE", 1000)
@@ -554,3 +555,15 @@ def test_a_result_that_gets_too_long_for_excel_is_still_followed(workspace, tmp_
     # And back again, when there are fewer rows.
     pd.DataFrame({"order_id": range(1, 31), "region": ["North", "South"] * 15, "amount": range(100, 130)}).to_csv(tmp_path / "orders.csv", index=False)
     assert workspace.refresh_dashboard(board["id"])["file"] == "orders_cleaned_results/cleaned.xlsx"
+
+
+def test_two_pages_do_not_style_the_same_thing():
+    """All pages share one document. A class that two of them use for different things looks wrong on one of them."""
+    shared = {"actions", "askline", "bar", "button", "column", "data", "desk", "failed", "form", "hello", "pair", "panel", "pulling", "sheet", "table", "tools", "under", "watched", "ways", "work"}
+    where = {}
+    for path in (SCRIPTS_DIR / "web").glob("*.css"):
+        if not path.name.startswith(("team", "sign", "join", "closed")):
+            styles = re.sub(r"/\*.*?\*/", "", path.read_text(encoding="utf-8"), flags=re.DOTALL)
+            for name in re.findall(r"(?:^|[,{}])\s*\.([\w-]+)", styles):
+                where.setdefault(name, set()).add(path.name)
+    assert {name for name, files in where.items() if len(files) > 1} <= shared

@@ -165,3 +165,73 @@ def test_the_columns_to_choose_from(office, visit):
     # A dashboard that was shared with an older version doesn't have this list yet.
     os.remove(os.path.join(client.app.workspace._dashboard_folder(ids["sales"]), "choices.json"))
     assert {c["column"]: c for c in client("POST", "/api/team/choices", {})[1]["choices"]} == choices
+
+
+# ---------------------------------------------------------------- hidden columns
+
+
+def test_a_hidden_column_is_nowhere_in_the_page(office, visit):
+    client, ids = office
+    mixed = client.app.workspace.build_dashboard("orders.csv", "Mixed", charts=["total amount by region", "text: A note", "page: More", "number of rows by region", "total amount - total amount by region", "page: Only money", "average amount by month"], filters=["region", "city"])[0]["id"]
+    client.app.workspace.share_dashboard(mixed, True)
+    try:
+        dora, _path, cookie = join(client, visit, "Dora", None)
+        client("POST", "/api/team/person", {"id": dora, "name": "Dora", "sees": None, "hides": ["Amount", "customers.city"]})
+        # "Sales" has a chart that doesn't use it, "Prices" isn't touched by it.
+        assert [d["title"] for d in visit("GET", "/list", cookie=cookie)[1]["dashboards"]] == ["Mixed", "Prices", "Sales"]
+        page = visit("GET", f"/{mixed}/page", cookie=cookie)[1]
+        seen = numbers(page)
+        assert [v.get("words") or v["measures"][0]["kind"] for v in seen["visuals"]] == ["A note", "rows"] and seen["pages"] == ["Overview", "More"] and seen["visuals"][1]["page"] == 1
+        assert b'"amount"' not in page.split(b'id="data">')[1].split(b"</script>")[0].lower().replace(b'"amounts"', b"") and not seen["amounts"] and [seen["dims"][f]["name"] for f in seen["filters"]] == ["region"]
+        assert not re.search(rb"Munich|Essen", page.split(b'id="data">')[1].split(b"</script>")[0])
+        # Together with rows of her own, and with nothing left to see.
+        client("POST", "/api/team/person", {"id": dora, "name": "Dora", "sees": {"column": "region", "values": ["North"]}, "hides": ["amount"]})
+        north = numbers(visit("GET", f"/{mixed}/page", cookie=cookie)[1])
+        assert next(d for d in north["dims"] if d["name"] == "region")["values"] == ["North"] and not north["amounts"]
+        client("POST", "/api/team/person", {"id": dora, "name": "Dora", "sees": None, "hides": ["amount", "region", "price", "target", "id", "city", "customer_id"]})
+        assert visit("GET", f"/{mixed}/page", cookie=cookie)[0] == 404 and "Mixed" not in str(visit("GET", "/list", cookie=cookie)[1])
+        assert client("GET", f"/dashboard/{ids['sales']}/as/{dora}")[0] in (200, 400)
+        assert "amount" in client("POST", "/api/team/choices", {})[1]["columns"]
+    finally:
+        client.app.workspace.remove_dashboard(mixed)
+
+
+# ---------------------------------------------------------------- comments
+
+
+def test_colleagues_comment_on_what_they_can_open(office, visit):
+    client, ids = office
+    _anna, _path, anna = join(client, visit, "Anna", {"column": "region", "values": ["North"]})
+    _ben, _path, ben = join(client, visit, "Ben", None)
+
+    def say(cookie, message, dashboard=ids["sales"], header="team"):
+        return client("POST", f"/{dashboard}/comments", json.dumps(message), {"Cookie": cookie, "X-Pandexai": header, "Content-Type": "application/json"}, client.app.team.port)[:2]
+
+    status, answer = say(anna, {"do": "add", "text": "Why so <low>?", "name": "Somebody else", "about": "Total amount"})
+    assert status == 200 and answer["comments"][0]["name"] == "Anna" and answer["comments"][0]["mine"] and answer["comments"][0]["text"] == "Why so <low>?"
+    comment = answer["comments"][0]["id"]
+    assert visit("GET", f"/{ids['sales']}/comments", cookie=ben)[1]["comments"][0]["mine"] is False
+    assert say(ben, {"do": "remove", "id": comment})[0] == 400 and say(ben, {"do": "done", "id": comment, "done": True})[0] == 400
+    assert client.app.state()["comments"][ids["sales"]] == {"open": 1, "new": 1}
+    # Without signing in, from another page, on a dashboard she doesn't get, and on one that isn't shared.
+    assert say("", {"do": "add", "text": "x"})[0] == 403 and say(anna, {"do": "add", "text": "x"}, header="")[0] == 403
+    assert say(anna, {"do": "add", "text": "x"}, ids["prices"])[0] == 400 and say(ben, {"do": "add", "text": "x"}, ids["secret"])[0] == 400
+    assert visit("GET", f"/{ids['prices']}/comments", cookie=anna)[0] == 404 and visit("GET", f"/{ids['secret']}/comments", cookie=ben)[0] == 404
+    assert say(anna, "nonsense")[0] == 403 and client("POST", f"/{ids['sales']}/comments", "{", {"Cookie": anna, "X-Pandexai": "team"}, client.app.team.port)[0] == 400
+    # The owner answers in the app, sees that it is new, and ticks it off.
+    assert len(client("POST", "/api/comments", {"dashboard": ids["sales"]})[1]["comments"]) == 1 and client.app.state()["comments"][ids["sales"]]["new"] == 0
+    client("POST", "/api/comments/add", {"dashboard": ids["sales"], "text": "A holiday", "name": "Me"})
+    assert client("POST", "/api/comments/done", {"dashboard": ids["sales"], "id": comment, "done": True})[1]["comments"][0]["done"]
+    assert next(d for d in visit("GET", "/list", cookie=ben)[1]["dashboards"] if d["title"] == "Sales")["comments"] == 1
+    assert len(say(anna, {"do": "remove", "id": comment})[1]["comments"]) == 1
+
+
+def test_with_one_password_for_all_everybody_says_their_name(office, visit):
+    client, ids = office
+    client("POST", "/api/team", {"mode": "together", "password": "for everybody", "on": True})
+    cookie = visit("POST", "/sign-in", {"password": "for everybody"})[2].getheader("Set-Cookie").split(";")[0]
+    say = lambda message: client("POST", f"/{ids['prices']}/comments", json.dumps(message), {"Cookie": cookie, "X-Pandexai": "team"}, client.app.team.port)[:2]  # noqa: E731
+    assert say({"do": "add", "text": "Hello"}) == (400, {"error": "Type your name, so that others know who says it."})
+    assert say({"do": "add", "text": "Hello", "name": "Tom"})[1]["comments"][-1]["name"] == "Tom"
+    for name in ("talk.js", "talk.css", "team.js"):
+        assert visit("GET", f"/{name}")[0] == 200

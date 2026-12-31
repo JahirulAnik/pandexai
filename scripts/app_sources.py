@@ -8,6 +8,7 @@ import time
 from urllib.parse import urlsplit
 
 from app_workspace import Problem, one_line
+from programs import PROGRAMS
 from storage import Drawer, lock_up, read_json, unlock, write_json
 
 # Data that comes from somewhere else: a web address, a folder, a database, or a table somebody
@@ -17,8 +18,17 @@ from storage import Drawer, lock_up, read_json, unlock, write_json
 ENGINES = {
     "postgresql": {"name": "PostgreSQL", "port": 5432}, "mysql": {"name": "MySQL or MariaDB", "port": 3306}, "sqlserver": {"name": "SQL Server", "port": 1433},
     "snowflake": {"name": "Snowflake", "port": None}, "odbc": {"name": "Another database", "port": None},
+    # Programs aren't databases: they give out lists, and can't be asked with SQL. See programs.py.
+    **{engine: {"name": name, "port": None, "program": True} for engine, name in PROGRAMS.items()},
 }
 DETAILS = ("host", "port", "database", "user", "sign_in", "warehouse", "role", "trust")
+MISSING = {
+    "shopify": "Type the address of your shop, such as my-shop.myshopify.com.", "woocommerce": "Type the address of your shop.", "analytics": "Type the number of the property. In Google Analytics it is under Admin, “Property details”.", "salesforce": "Type the address of your Salesforce, such as company.my.salesforce.com.", "api": "Paste the address first.",
+    "snowflake": "Type the name of your account, such as myorg-account1.", "odbc": "Paste the connection string.",
+}
+CAN_BE_FETCHED = ("web", "folder", "database", "program")  # and not what was taken from a PDF, or typed in
+# These have one address for everybody.
+WITHOUT_ADDRESS = ("hubspot", "stripe", "airtable")
 OFTEN = (0, 15, 60, 24 * 60)  # minutes. 0 means by hand
 
 
@@ -35,7 +45,7 @@ class Connections:
     def get(self, key):
         found = self.drawer.read().get(str(key))
         if found is None:
-            raise Problem("This connection doesn't exist any more. Connect the database again.")
+            raise Problem("This connection doesn't exist any more. Connect it again.")
         return {k: v for k, v in found.items() if k != "secret"}, unlock(found.get("secret")) if found.get("secret") else None
 
     @staticmethod
@@ -47,8 +57,10 @@ class Connections:
         connection = {"engine": engine, **{k: form[k] for k in DETAILS if form.get(k) not in (None, "", False)}}
         for name, value in connection.items():
             connection[name] = one_line(value, 2000) if isinstance(value, str) else value
-        if not connection.get("host"):
-            raise Problem({"snowflake": "Type the name of your account, such as myorg-account1.", "odbc": "Paste the connection string."}.get(engine, "Type the name or address of the server."))
+        if not connection.get("host") and engine not in WITHOUT_ADDRESS:
+            raise Problem(MISSING.get(engine, "Type the name or address of the server."))
+        if ENGINES[engine].get("program"):
+            return _read_program(connection, form)
         if engine in ("postgresql", "mysql") and not connection.get("database"):
             raise Problem("Type the name of the database.")
         if connection.get("port") and not re.fullmatch(r"\d{2,5}", str(connection["port"])):
@@ -73,6 +85,19 @@ class Connections:
         known.pop(str(key), None)
         self.drawer.write(known)
         return self.public()
+
+
+def _read_program(connection, form):
+    """The key of a program, and what it is called."""
+    engine, secret = connection["engine"], str(form.get("secret") or "").strip()
+    if not secret and not (engine == "api" and connection.get("sign_in", "none") == "none"):
+        raise Problem("Choose the key file." if engine == "analytics" else "Paste the key first.")
+    if engine in ("woocommerce", "salesforce") and not connection.get("user"):
+        raise Problem("Paste both parts of the key.")
+    host = str(connection.get("host") or "")
+    where = urlsplit(host if "://" in host else f"https://{host}").hostname if engine != "analytics" else f"Google Analytics {host}"
+    connection["name"] = one_line(form.get("name") or (where if where else ENGINES[engine]["name"]), 60)
+    return connection, secret or None
 
 
 class Sources:
@@ -111,19 +136,50 @@ class Sources:
     def _job(self, what, source, run_id, **more):
         """Lets a helper do the work. Every database has its own one, which stays signed in."""
         job, helper = {"do": what, "source": source, **more}, "sources"
-        if source["kind"] == "database":
+        if source["kind"] in ("database", "program"):
             if "connection" not in job:
                 job["connection"], job["secret"] = self.connections.get(source["connection"])
-            helper = f"database {source.get('connection', 'to try out')}"
+            helper = f"{source['kind']} {source.get('connection', 'to try out')}"
         return self.workspace.ask(helper, job, run_id)
 
     def look(self, message):
-        return self._job("look", _read_source(message["source"]), message.get("run"))
+        return self._job("look", self._with_path(_read_source(message["source"])), message.get("run"))
+
+    def _with_path(self, source):
+        """A PDF that was dropped waits in the app's own folder until a table is chosen. The page only knows a
+        number for it, so it can't ask for any other file."""
+        if source["kind"] != "file":
+            return source
+        path = os.path.join(self.workspace.store, "incoming", f"{source['token']}.pdf")
+        if not re.fullmatch(r"[0-9a-f]{16}", str(source["token"])) or not os.path.isfile(path):
+            raise Problem("This PDF isn't here any more. Add it again.")
+        return {**source, "path": path, "name": read_json(f"{path}.json", {}).get("name", "document")}
+
+    def take_pdf(self, name, body, length):
+        """Keeps a dropped PDF for a while. Its tables are what gets into the folder."""
+        if length > 200_000_000:
+            raise Problem("This PDF is bigger than 200 MB. Split it into smaller ones first.")
+        place, token = os.path.join(self.workspace.store, "incoming"), secrets.token_hex(8)
+        os.makedirs(place, exist_ok=True)
+        for old in os.listdir(place):
+            if ".pdf" in old and time.time() - os.path.getmtime(os.path.join(place, old)) > 24 * 3600:
+                os.remove(os.path.join(place, old))
+        path = os.path.join(place, f"{token}.pdf")
+        with open(path, "wb") as f:
+            while length and (part := body.read(min(length, 1 << 20))):
+                f.write(part)
+                length -= len(part)
+        if length:
+            os.remove(path)
+            raise Problem("The file didn't arrive completely. Add it again.")
+        write_json(f"{path}.json", {"name": _file_name(os.path.splitext(os.path.basename(str(name).replace(chr(92), "/")))[0])})
+        return {"pdf": token, "name": name}
 
     def connect(self, message):
         """Tries a new connection out. Only one that works is kept."""
         connection, secret = Connections.read_form(message)
-        found = self._job("look", {"kind": "database"}, message.get("run"), connection=connection, secret=secret)
+        kind = "program" if ENGINES[connection["engine"]].get("program") else "database"
+        found = self._job("look", {"kind": kind}, message.get("run"), connection=connection, secret=secret)
         key, helpers = self.connections.save(connection, secret), self.workspace.helpers
         if "database to try out" in helpers:  # it is signed in already
             helpers[f"database {key}"] = helpers.pop("database to try out")
@@ -151,10 +207,12 @@ class Sources:
         """Into a place next to the folder first, so that a fetch that breaks off changes nothing."""
         place = os.path.join(self.workspace.store, "incoming")
         os.makedirs(place, exist_ok=True)
-        return self._job("fetch", source, run_id, to=os.path.join(place, secrets.token_hex(8)))
+        return self._job("fetch", self._with_path(source), run_id, to=os.path.join(place, secrets.token_hex(8)))
 
     def _keep(self, file_id, source, report, every):
-        if report.get("columns"):  # a web page: the table is found again by its columns
+        if source["kind"] == "file":
+            source = {"kind": "file", "table": source.get("table"), "from": self._with_path(source)["name"] + ".pdf"}
+        elif report.get("columns"):  # a web page: the table is found again by its columns
             source = {**source, "columns": report["columns"]}
         entry = {"source": source, "fetched": time.time(), "every": every, "mark": self.workspace.mark(file_id)}
         self._remember(file_id, {**entry, **({"limited_to": report["limited_to"]} if report.get("limited_to") else {})})
@@ -164,7 +222,7 @@ class Sources:
         and can be brought back."""
         file_id = str(file_id).partition("::")[0]
         entry = self._known().get(file_id)
-        if entry is None:
+        if entry is None or entry["source"]["kind"] == "file":
             raise Problem("This file doesn't come from a source that can be asked again.")
         try:
             source = {**entry["source"], **({"as": "parquet"} if entry["source"]["kind"] == "database" and file_id.endswith(".parquet") else {})}
@@ -267,7 +325,7 @@ def _rows_of(text):
 def _read_source(given):
     """Only what belongs to a source, whatever else the page sends."""
     kind = given.get("kind")
-    fields = {"web": ("address", "table"), "folder": ("path", "files"), "database": ("connection", "schema", "table", "query", "limit", "sums")}.get(kind)
+    fields = {"web": ("address", "table"), "folder": ("path", "files"), "database": ("connection", "schema", "table", "query", "limit", "sums"), "program": ("connection", "table", "label", "days", "limit"), "file": ("token", "table")}.get(kind)
     if fields is None:
         raise Problem("Choose where the data is.")
     source = {"kind": kind, **{f: given[f] for f in fields if given.get(f) not in (None, "")}}
@@ -277,6 +335,10 @@ def _read_source(given):
         raise Problem("Choose the folder first.")
     if kind == "database" and not source.get("connection"):
         raise Problem("Connect the database first.")
+    if kind == "program" and not source.get("connection"):
+        raise Problem("Connect the program first.")
+    if "days" in source:
+        source["days"] = min(36_500, max(1, int(source["days"])))
     if sums := source.get("sums"):
         source["sums"] = {"date": sums.get("date") or None, "unit": sums.get("unit") or "day", **{k: [str(c) for c in sums.get(k) or []] for k in ("groups", "amounts")}}
     return source
@@ -297,6 +359,10 @@ def _where(source, connections):
         return urlsplit(source["address"] if "://" in source["address"] else f"https://{source['address']}").hostname or source["address"]
     if source["kind"] == "folder":
         return source["path"]
+    if source["kind"] == "file":
+        return f"{source.get('from') or 'a PDF'}, table {source.get('table') or 1}"
+    if source["kind"] == "program":
+        return f"{source.get('label') or source.get('table') or 'the list'} in {connections.get(source['connection'], 'a program that is not connected any more')}"
     name = connections.get(source["connection"], "a database that isn't connected any more")
     return f"{'the sums of ' if source.get('sums') else ''}{source['table']} in {name}" if source.get("table") else f"a query on {name}"
 

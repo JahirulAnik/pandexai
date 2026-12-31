@@ -3,7 +3,7 @@
 // Numbers that are watched. An alert is written as a sentence, and the chart next to it shows how often it
 // would have rung until now.
 
-function createAlerts({ h, icon, button, link, field, select, call, attempt, tell, trouble, go, app, refresh, when, amount, label, preview, conditions, shown }) {
+function createAlerts({ h, icon, button, link, field, select, call, attempt, tell, trouble, go, app, refresh, when, amount, label, preview, usualFile, conditions, shown }) {
   const page = selector => document.querySelector(selector), SVG = "http://www.w3.org/2000/svg";
   const PERS = [["", "Of all rows together"], ["day", "Of each day"], ["week", "Of each week"], ["month", "Of each month"], ["quarter", "Of each quarter"], ["year", "Of each year"]];
   const TESTS = { below: "is below", above: "is above", change: "changes by more than", unusual: "is unlike it usually is" };
@@ -97,7 +97,7 @@ function createAlerts({ h, icon, button, link, field, select, call, attempt, tel
 
   // ---------------------------------------------------------------- one alert
 
-  const blank = () => ({ file: (app.files.find(f => f.id === app.dashboards[0]?.file) ?? app.files.findLast(f => f.steps.length) ?? app.files[0])?.id, kind: null, column: null, what: null, per: "week", only: [], test: "below", limit: null, unit: "", name: "", tell: ["computer", "mail", "chat"], figures: null });
+  const blank = () => ({ file: usualFile(), kind: null, column: null, what: null, per: "week", only: [], test: "below", limit: null, unit: "", name: "", tell: ["computer", "mail", "chat"], figures: null });
 
   async function drawForm(value) {
     const known = store.alerts.find(a => a.id === value), [, dashboard] = value.split("|");
@@ -124,7 +124,8 @@ function createAlerts({ h, icon, button, link, field, select, call, attempt, tel
   }
   // In a table that a database has added up, each row stands for several, and the column rows says how many.
   const isSums = d => app.sources[d.file?.split("::")[0]]?.sums && d.columns.some(c => c.name === "rows");
-  const whatOf = d => d.own ? d.what : d.kind === "rows" ? isSums(d) ? "total rows" : "number of rows" : d.kind === "average" && isSums(d) ? `total ${q(d.column)} / total rows` : `${d.kind === "different" ? "number of different" : d.kind} ${q(d.column)}`;
+  const isFigure = d => d.kind?.startsWith("=");
+  const whatOf = d => d.own ? d.what : isFigure(d) ? d.kind.slice(1) : d.kind === "rows" ? isSums(d) ? "total rows" : "number of rows" : d.kind === "average" && isSums(d) ? `total ${q(d.column)} / total rows` : `${d.kind === "different" ? "number of different" : d.kind} ${q(d.column)}`;
   const change = (changes, again = true) => { Object.assign(draft, changes); draft.trouble = null; drawFields(); if (again) look(); else drawCourse(); };
 
   function drawFields() {
@@ -135,7 +136,7 @@ function createAlerts({ h, icon, button, link, field, select, call, attempt, tel
     box.replaceChildren(h("form", { class: "panel", onsubmit: event => { event.preventDefault(); keep(); } },
       d.figures ? field("Which number", select("", [...d.figures.map((f, i) => [i, f.title]), ["own", "Another number"]], d.own ? d.figures.findIndex(f => f.what === d.what) : "own", i => i === "own" ? (d.figures = null, d.own = false, usual(), change({})) : change(pickFigure(d.figures[i])))) : [
         field("Which table", select("", names, d.file, async file => { d.file = file; d.columns = await columnsOf(file); d.only = []; d.own = false; usual(); change({}); })),
-        d.own ? h("div", { class: "field" }, h("span", {}, "Which number"), h("p", { class: "chosen" }, h("span", {}, d.what), link("Another one", () => { d.own = false; usual(); change({}); }))) : h("div", { class: "field" }, h("span", {}, "Which number"), h("div", { class: "pair two-up" }, select("What to calculate", KINDS, d.kind, kind => { d.kind = kind; const fitting = kind === "different" ? d.columns : d.columns.filter(c => c.kind === "number"); if (!fitting.some(c => c.name === d.column)) d.column = fitting[0]?.name ?? null; change({}); }), d.kind === "rows" ? null : select("Of which column", usable.map(c => [c.name, c.name]), d.column, column => change({ column }))))],
+        d.own ? h("div", { class: "field" }, h("span", {}, "Which number"), h("p", { class: "chosen" }, h("span", {}, d.what), link("Another one", () => { d.own = false; usual(); change({}); }))) : h("div", { class: "field" }, h("span", {}, "Which number"), h("div", { class: "pair two-up" }, select("What to calculate", [...app.figures.map(f => [`=${f.name}`, f.name]), ...KINDS], d.kind, kind => { d.kind = kind; if (isFigure(d)) return change({ unit: app.figures.find(f => f.name === kind.slice(1)).unit }); const fitting = kind === "different" ? d.columns : d.columns.filter(c => c.kind === "number"); if (!fitting.some(c => c.name === d.column)) d.column = fitting[0]?.name ?? null; change({}); }), d.kind === "rows" || isFigure(d) ? null : select("Of which column", usable.map(c => [c.name, c.name]), d.column, column => change({ column }))))],
       dated ? field("Counted how", select("", needsPast ? PERS.slice(1) : PERS, d.per ?? "", per => change({ per }))) : null,
       onlyField(d),
       h("div", { class: "field" }, h("span", {}, "Tell me when it"), select("When", Object.entries(TESTS).filter(([id]) => dated || !["change", "unusual"].includes(id)), d.test, test => { const past = ["change", "unusual"].includes(test); change({ test, ...(past && !d.per ? { per: "week" } : {}) }, past && !d.per); }),

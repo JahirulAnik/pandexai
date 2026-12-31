@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "claude"
 SKILL = "skills/pandexai"
 # Only the app uses these. It has its own window and server, which make no sense inside a chat.
-ONLY_FOR_THE_APP = ("app", "lockbox", "locked_page", "messenger", "saving", "startup", "watch")
+ONLY_FOR_THE_APP = ("app", "drawn", "lockbox", "locked_page", "matplotlibrc", "messenger", "pythoner", "saving", "startup", "watch")
 AS_THEY_ARE = (".png", ".gz")
 
 

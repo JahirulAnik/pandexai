@@ -124,7 +124,7 @@ def test_choosing_a_sheet_or_a_table(web, tmp_path):
 
 @pytest.mark.parametrize(("page", "words"), [
     ((403, {}, b"no"), "without signing in"), ((404, {}, b"no"), "nothing at this address"), ((500, {}, b"no"), "answered with an error"), ((200, {}, b""), "0 bytes"),
-    ((200, {}, b"%PDF-1.7 ..."), "This is a PDF"), ((200, {}, b"<html><p>hello</p></html>"), "web page without a table"), ((200, {}, b"\x89PNG\0\0\0"), "isn't a kind of file"),
+    ((200, {}, b"%PDF-1.7 ..."), "This PDF is damaged"), ((200, {}, b"<html><p>hello</p></html>"), "web page without a table"), ((200, {}, b"\x89PNG\0\0\0"), "isn't a kind of file"),
     ((200, {}, as_zip(a__txt="x")), "no data file in this ZIP"), ((200, {}, b'{"just": "a value"}'), "no list of records"),
 ])
 def test_what_goes_wrong_with_an_address(web, page, words):

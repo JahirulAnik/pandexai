@@ -49,8 +49,9 @@ that line, and then the command again.
 
 ## Available commands
 
-- fetch - gets a file or a table from the web, a whole folder of files, or a
-  table of a database into the project. See commands/fetch.md.
+- fetch - gets a file or a table from the web, a table in a PDF, a whole folder
+  of files, a table of a database, or a list of a program such as Shopify into
+  the project. See commands/fetch.md.
 - clean - diagnoses and cleans a CSV, Excel or JSON file, writing
   cleaned.xlsx and review files into <name>_cleaned_results/. (Results with
   more rows than Excel can hold are .csv files, for every command.) See
@@ -69,6 +70,16 @@ that line, and then the command again.
 - calculate - answers one question exactly: a number, a ranking, a development over
   time, or the rows that meet conditions. Use it for every number that isn't in
   another report. See commands/calculate.md.
+- forecast - how a number will probably go on, with a range, and how well that
+  worked for the past. See commands/forecast.md.
+- difference - tests whether groups really differ or only by chance. See
+  commands/difference.md.
+- influences - what a number goes together with: the part of the differences that
+  each column explains. See commands/influences.md.
+- customers - who comes back, who the best customers are, who has gone silent, and
+  which products bring 80% of the sales. See commands/customers.md.
+- pivot - a pivot table like the one in Excel, with groups inside of groups and all
+  totals, as a workbook. See commands/pivot.md.
 - sql - answers a question written in SQL. Every file in the project folder is
   a table. See commands/sql.md.
 - validate - checks a file against the user's rules ("amount >= 0"), or
@@ -81,6 +92,8 @@ that line, and then the command again.
 - dashboard - an interactive dashboard in a single HTML file, from one table or
   several linked ones: pages, key figures, charts, maps, comparisons with last year,
   filters, and an editor to change all of it without code. See commands/dashboard.md.
+- report - a finished report as PowerPoint, Word, PDF or Excel file, with charts and
+  a sentence for each. See commands/report.md.
 - app - opens all of this as an app in the browser, with buttons, a chat, linked
   tables and alerts, and shares dashboards with colleagues. See commands/app.md.
 
@@ -89,6 +102,10 @@ gather, and then uses what gather last produced. One sheet of a workbook is writ
 sales.xlsx::February, for every command (in quotes if there are spaces).
 No command ever modifies the user's original files.
 Results are written to a new folder next to the input file, named
-<name>_<cleaned|gathered|prepared|validated|compared|anomalies|dashboard>_results.
+<name>_<cleaned|gathered|prepared|validated|compared|anomalies|dashboard|report|...>_results.
 Only fetch and sql write their file into the project folder itself, because it is
 data that the other commands can use.
+
+If the project folder has pandex-figures.txt (key figures and how they are calculated) or
+pandex-columns.txt (what the columns mean), read them first and use their names and words. See
+commands/dashboard.md.

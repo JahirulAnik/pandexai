@@ -1,5 +1,5 @@
 ---
-description: Run PandexAI commands (fetch, clean, gather, prepare, profile, analyze, calculate, sql, validate, compare, anomalies, dashboard, app) for deterministic data work
+description: Run PandexAI commands (fetch, clean, gather, prepare, profile, analyze, calculate, forecast, difference, influences, customers, pivot, sql, validate, compare, anomalies, dashboard, report, app) for deterministic data work
 ---
 
 # Pandex
@@ -11,18 +11,24 @@ the user's own words ("fill age with the average", "this year with last year").
 
 | Subcommand | Script | Files | What it does |
 |---|---|---|---|
-| fetch | scripts/fetch.py | a web address, a folder, or a database | gets data from somewhere else into the project |
+| fetch | scripts/fetch.py | a web address, a PDF, a folder, a database, or a program such as Shopify | gets data from somewhere else into the project |
 | clean | scripts/clean.py | one, or none | fixes duplicates, blanks and formatting |
 | gather | scripts/gather.py | two or more, one workbook, or none | combines files, or the sheets of a workbook |
 | prepare | scripts/prepare.py | one, or none | changes the table step by step, like Power Query |
 | profile | scripts/profile.py | one, or none | quick look at every column |
 | analyze | scripts/analyze.py | one, or none | trends, correlations, group comparisons, outliers |
 | calculate | scripts/calculate.py | one, or none | one exact answer: a number, a ranking, or the rows that meet conditions |
+| forecast | scripts/forecast.py | one, or none | how a number will probably go on, with a range |
+| difference | scripts/difference.py | one, or none | whether groups really differ, or only by chance |
+| influences | scripts/influences.py | one, or none | which columns a number goes together with, and how much |
+| customers | scripts/customers.py | one, or none | who comes back, the best customers, who has gone silent, the products with 80% of the sales |
+| pivot | scripts/pivot.py | one (and others that belong to it), or none | a pivot table with all totals, as a workbook |
 | sql | scripts/sql.py | none, a query instead | answers a question in SQL, with every file as a table |
 | validate | scripts/validate.py | one, or none | checks the data against rules |
 | compare | scripts/compare.py | two, one, or none | what changed between two files or periods |
 | anomalies | scripts/anomalies.py | one or more, or none | what doesn't fit, inside and between files |
 | dashboard | scripts/dashboard.py | one (and others that belong to it), or none | an interactive dashboard, like Power BI, in one file |
+| report | scripts/report.py | one (and others that belong to it), or none | a finished report as PowerPoint, Word, PDF or Excel file |
 | app | scripts/app.py | none | opens PandexAI in the browser, with buttons instead of commands |
 
 ## Steps

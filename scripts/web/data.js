@@ -4,9 +4,9 @@
 // from and how fresh it is.
 
 const BOOK = /\.(xlsx|xlsm|xlsb|xls|ods|db|sqlite3?)$/i;
-const READABLE = ".csv,.tsv,.tab,.txt,.xlsx,.xlsm,.xlsb,.xls,.ods,.json,.jsonl,.ndjson,.xml,.parquet,.db,.sqlite,.sqlite3,.dta,.sas7bdat";
+const READABLE = ".csv,.tsv,.tab,.txt,.xlsx,.xlsm,.xlsb,.xls,.ods,.json,.jsonl,.ndjson,.xml,.parquet,.db,.sqlite,.sqlite3,.dta,.sas7bdat,.pdf";
 
-function createSources({ h, icon, button, link, field, select, call, attempt, tell, trouble, go, app, refresh, chooseFiles, when, amount, number, label, shown, redraw, openQuestion }) {
+function createSources({ h, icon, button, link, field, select, call, attempt, tell, trouble, go, app, refresh, chooseFiles, when, amount, number, label, shown, redraw, openQuestion, madeByPython }) {
   const page = selector => document.querySelector(selector);
   const OFTEN = [[0, "Only when I ask"], [15, "Every 15 minutes"], [60, "Every hour"], [1440, "Every day"]];
   const USUAL = 1e6, MOST = 2e7;  // rows. MAX_ROWS and MOST_ROWS in sources.py
@@ -21,6 +21,10 @@ function createSources({ h, icon, button, link, field, select, call, attempt, te
   };
   const PLACES = {
     folder: { group: "computer", sign: "folder", name: "A whole folder", what: "Every file in it under each other, new ones too", title: "From a folder", form: folderForm },
+    pdf: {
+      group: "computer", sign: "pdf", name: "Tables in a PDF", what: "Price lists, invoices, bank statements", title: "From a PDF", form: pdfForm,
+      help: [["What works", "PDFs that a program has made. If you can mark the text in it with the mouse, it works."], ["Several pages", "A table that goes on over several pages becomes one."], ["What doesn't work", "Scans and photos. They are pictures, and there are no letters in them."], ["Have a look", "A PDF doesn't say where a column begins, so compare the result with the original once."]],
+    },
     paste: { group: "computer", sign: "paste", name: "Paste a table", what: "Copied from Excel, an email or a web page", title: "Paste a table", form: pasteForm },
     web: { group: "web", sign: "web", name: "Web address", what: "A file, or a page with a table on it", form: webForm, ...WEB },
     sheets: {
@@ -48,6 +52,28 @@ function createSources({ h, icon, button, link, field, select, call, attempt, te
       help: [["Driver", "The ODBC driver of the database has to be on this computer. The maker of the database offers it, often for free."], ["Connection string", "For a source that is set up in Windows: DSN=Name. Otherwise as the maker describes it, such as Driver={Microsoft Access Driver (*.mdb, *.accdb)};DBQ=C:\\data\\shop.accdb"]],
     },
   };
+  // What a person has to look up in each program. The words are the ones that they find there.
+  const KEPT = "It is kept on this computer, locked with your account, and only used for reading.";
+  const PROGRAMS = {
+    shopify: { sign: "cart", what: "Orders, products and customers of your shop", fields: [["host", "Address of the shop", "my-shop.myshopify.com"], ["user", "Client ID", ""], ["secret", "Client secret"]],
+      help: [["1", "Open dev.shopify.com with the account of your shop, and create an app there. Only its name is needed."], ["2", "Give it the permissions read_orders, read_products and read_customers. For orders that are older than 60 days also read_all_orders. Then release the version."], ["3", "Install it in your shop. Under “Settings” of the app are the client ID and the secret."], ["An older app", "If your app has an access token that begins with shpat_, paste that as the secret and leave the client ID empty."]] },
+    woocommerce: { sign: "cart", what: "Orders, products and customers of your shop", fields: [["host", "Address of the shop", "https://www.my-shop.com"], ["user", "Consumer key", "ck_..."], ["secret", "Consumer secret"]],
+      help: [["1", "In WordPress open “WooCommerce”, “Settings”, “Advanced”, “REST API”."], ["2", "Choose “Add key”, and “Read” for the permissions."], ["3", "WordPress shows the key and the secret only once. Copy both."]] },
+    analytics: { sign: "visits", what: "Visits, sources, pages and sales of your website", fields: [["host", "Property ID", "123456789"], ["file", "Key file of a service account"]],
+      help: [["Property ID", "In Google Analytics under “Admin”, “Property details”. It is only a number."], ["1", "In Google Cloud (console.cloud.google.com) choose a project, and turn on the “Google Analytics Data API” there."], ["2", "Under “IAM & Admin”, “Service accounts”, create one, and add a key of the type JSON. A file is downloaded."], ["3", "In Google Analytics under “Admin”, “Property access management”, add the address of the service account as a viewer."]] },
+    salesforce: { sign: "people", what: "Accounts, opportunities, leads and your own objects", fields: [["host", "Address", "company.my.salesforce.com"], ["user", "Consumer key", ""], ["secret", "Consumer secret"]],
+      help: [["Who can do it", "The administrator of your Salesforce."], ["1", "In “Setup” open the “External Client App Manager” and create an app with OAuth. The permission “Manage user data via APIs (api)” is enough."], ["2", "Turn on the client credentials flow for it, and choose a user it runs as. It sees what this user may see."], ["3", "The consumer key and secret are in the OAuth settings of the app."]] },
+    hubspot: { sign: "people", what: "Deals, contacts, companies and tickets", fields: [["secret", "Service key"]],
+      help: [["1", "In HubSpot open “Development”, “Keys”, “Service keys”, and create one."], ["2", "Give it the permissions to read what you need, such as crm.objects.deals.read and crm.objects.contacts.read."], ["3", "Copy the key and paste it here. The token of an older private app works too."]] },
+    stripe: { sign: "card", what: "Payments, invoices, subscriptions and fees", fields: [["secret", "Restricted key", "rk_live_..."]],
+      help: [["1", "In Stripe open “Developers”, “API keys”, and create a restricted key."], ["2", "Choose “Read” for what you need, such as charges, customers, invoices and balance. Leave everything else at “None”."], ["Why a restricted one", "The usual secret key can also move money. PandexAI never needs that."]] },
+    airtable: { sign: "sheet", what: "Every table of your bases", fields: [["secret", "Personal access token", "pat..."]],
+      help: [["1", "In Airtable open the “Builder hub”, “Personal access tokens”, and create one."], ["2", "Give it the scopes data.records:read and schema.bases:read, and the bases that you need."], ["3", "Copy the token and paste it here."]] },
+    api: { sign: "plug", what: "Whatever gives out JSON on the web, with a key or without",
+      help: [["Which programs", "Nearly every one has a web address for its data. Look for “API” in its help."], ["Address", "The one that gives a list, such as https://api.example.com/v1/orders?limit=100."], ["Signing in", "The help of the program says how the key is sent. Most often it is a bearer token."], ["Several pages", "If the program gives its list in parts, PandexAI follows them as far as it recognizes how."]] },
+  };
+  for (const [id, { sign, what, help }] of Object.entries(PROGRAMS)) PLACES[id] = { group: "program", sign, get name() { return id === "api" ? "Another program" : app.engines[id].name; }, what, help, form: programForm };
+  const isProgram = kind => Boolean(app.engines[kind]?.program);
   const signOf = kind => PLACES[kind]?.sign ?? "database";
 
   // ---------------------------------------------------------------- choosing a place
@@ -55,12 +81,13 @@ function createSources({ h, icon, button, link, field, select, call, attempt, te
   function drawPlaces() {
     const entry = (sign, name, what, target) => h("button", { type: "button", class: "tool", onclick: () => go("add", target) }, icon(sign), h("b", {}, name), h("span", {}, what), icon("next"));
     const group = (name, title, more = null) => h("section", {}, h("h2", {}, title), more, Object.entries(PLACES).filter(([, place]) => place.group === name).map(([id, place]) => entry(place.sign, place.name, place.what, id)));
-    const connected = app.connections.length ? h("ul", { class: "connected" }, app.connections.map(c => h("li", {}, entry(signOf(c.engine), c.name, `${app.engines[c.engine].name}${c.engine === "odbc" ? "" : ` on ${c.host}`}`, `connection:${c.id}`),
+    const connected = app.connections.length ? h("ul", { class: "connected" }, app.connections.map(c => h("li", {}, entry(signOf(c.engine), c.name, `${app.engines[c.engine].name}${c.engine === "odbc" || !c.host ? "" : isProgram(c.engine) ? `, ${c.host}` : ` on ${c.host}`}`, `connection:${c.id}`),
       h("button", { type: "button", class: "iconly", "aria-label": `Forget the connection ${c.name}`, title: "Forget it", onclick: attempt(async () => { app.connections = await call("/api/connection/remove", { id: c.id }); drawPlaces(); tell(`${c.name} is forgotten. Files that came from it stay.`); }) }, icon("close"))))) : null;
     page("main").replaceChildren(h("div", { class: "view" },
       h("header", { class: "head" }, h("div", {}, h("h1", {}, "Add data"), h("p", {}, "Everything you add becomes a file in your folder. Where it came from is never changed."))),
       h("section", { class: "sheet landing" }, h("div", {}, h("h2", {}, "Drop files here"), h("p", {}, "Excel, CSV, JSON, XML, Parquet, SQLite and others, also several at once. It works everywhere in this window.")), button("Choose files", chooseFiles, "main", "plus")),
-      h("div", { class: "places" }, group("computer", "On this computer"), group("web", "On the web"), group("database", "In a database", connected))));
+      h("div", { class: "places" }, group("computer", "On this computer"), group("web", "On the web"), group("program", "In a program"), group("database", "In a database", connected)),
+      h("p", { class: "hint bring-back" }, "Is a file gone that you still need? ", link("Bring it back", () => go("versions")))));
   }
 
   // ---------------------------------------------------------------- the page of one place
@@ -72,8 +99,8 @@ function createSources({ h, icon, button, link, field, select, call, attempt, te
     if (!place) return go("add");
     if (work?.value !== value) work = { value, kind: connection?.engine ?? kind, place, connection, form: {}, found: null, table: null, name: "", every: 0, trouble: null, busy: null, search: "" };
     page("main").replaceChildren(h("div", { class: "view" },
-      h("header", { class: "head" }, h("div", {}, h("h1", {}, connection ? connection.name : place.title ?? `From ${place.name === "Another database" ? "another database" : place.name}`), h("p", {}, connection ? `${app.engines[connection.engine].name}${connection.engine === "odbc" ? "" : ` on ${connection.host}`}` : place.what)),
-        h("div", { class: "actions" }, connection ? button("Ask it with SQL", () => openQuestion("", connection.id), "quiet", "sql") : null, button("All places", () => go("add"), "quiet", "back"))),
+      h("header", { class: "head" }, h("div", {}, h("h1", {}, connection ? connection.name : place.title ?? `From ${place.name === "Another database" ? "another database" : place.name}`), h("p", {}, connection ? `${app.engines[connection.engine].name}${connection.engine === "odbc" || !connection.host ? "" : isProgram(connection.engine) ? `, ${connection.host}` : ` on ${connection.host}`}` : place.what)),
+        h("div", { class: "actions" }, connection && !isProgram(connection.engine) ? button("Ask it with SQL", () => openQuestion("", connection.id), "quiet", "sql") : null, button("All places", () => go("add"), "quiet", "back"))),
       h("div", { class: "work" }, h("section", { class: "sheet", "aria-label": "What was found" }), h("aside", { class: "tools" }))));
     if (connection && !work.found && !work.busy && !work.trouble) seeTables(); else drawParts();
   }
@@ -168,7 +195,7 @@ function createSources({ h, icon, button, link, field, select, call, attempt, te
     if (!found) return;
     let table = 0;
     found.tables.forEach((t, i) => { if ((t.row_count ?? 0) * (t.columns?.length ?? 0) > (found.tables[table].row_count ?? 0) * (found.tables[table].columns?.length ?? 0)) table = i; });
-    change({ source, found, table: found.kind === "html" ? table : 0, name: found.name || "data" });
+    change({ source, found, table: found.kind === "html" || found.kind === "pdf" ? table : 0, name: found.name || "data" });
     page(".tools .main")?.focus({ preventScroll: true });
   }
 
@@ -186,6 +213,57 @@ function createSources({ h, icon, button, link, field, select, call, attempt, te
   async function understand(plain, html, header = true) {
     const table = await during("Reading the table", () => call("/api/source/paste", { text: plain, html, header }));
     if (table) change({ found: { kind: "paste", tables: [table] }, table: 0, name: work.name || "Pasted table", form: { text: plain, html, header } });
+  }
+
+  // ---------------------------------------------------------------- PDFs
+
+  const pdfs = h("input", { type: "file", accept: ".pdf", onchange: event => { const [file] = event.target.files; event.target.value = ""; if (file) takePdf(file); } });
+  function pdfForm() { return { title: "Which PDF?", about: "You can also drop it anywhere in this window.", button: "Choose a PDF", fields: null, act: () => pdfs.click() }; }
+
+  // It is looked into first. Only the table that somebody chooses gets into the folder.
+  async function takePdf(file) {
+    if (shown() !== "add|pdf") { go("add", "pdf"); await new Promise(done => setTimeout(done, 60)); }
+    if (!work) return;
+    work.found = null;
+    const found = await during(`Looking for tables in ${file.name}`, async run => {
+      const answer = await fetch(`/api/file?name=${encodeURIComponent(file.name)}`, { method: "PUT", headers: { "X-Pandexai": "app" }, body: file }), sent = await answer.json();
+      if (!answer.ok) throw new Error(sent.error);
+      const source = { kind: "file", token: sent.pdf };
+      return { ...await call("/api/source/look", { source, run }), source };
+    });
+    if (!found) return;
+    let table = 0;
+    found.tables.forEach((t, i) => { if (t.row_count * t.columns.length > found.tables[table].row_count * found.tables[table].columns.length) table = i; });
+    change({ source: found.source, found: { ...found, from: file.name }, table, name: found.name });
+  }
+
+  // ---------------------------------------------------------------- programs
+
+  function programForm() {
+    const { kind, form } = work, about = PROGRAMS[kind];
+    const secret = (name, hint, example = "") => field(name, h("input", { type: "password", autocomplete: "off", placeholder: example, value: form.secret ?? "", oninput: event => type("secret", event.target.value) }), hint);
+    const file = name => { const chooser = h("input", { type: "file", accept: ".json,application/json", onchange: async event => { const [chosen] = event.target.files; if (!chosen) return; type("secret", await chosen.text()); form.fileName = chosen.name; drawParts(); } }); return h("div", { class: "field" }, h("span", {}, name), h("div", {}, button(form.fileName ?? "Choose the file", () => chooser.click(), "", "file")), h("p", { class: "hint" }, KEPT)); };
+    const ways = [["none", "It needs no key"], ["token", "A bearer token"], ["header", "A header of its own"], ["password", "User and password"], ["address", "The key stands in the address"]], way = form.sign_in ?? "none";
+    const fields = kind === "api" ? [field("Address of the list", text("host", { inputmode: "url", placeholder: "https://api.example.com/v1/orders" })), field("Signing in", select("", ways, way, value => { type("sign_in", value); drawParts(); })),
+      way === "header" ? field("Name of the header", text("user", { placeholder: "X-Api-Key" })) : way === "password" ? field("User", text("user")) : way === "address" ? field("Name of the key in the address", text("user", { placeholder: "api_key" })) : null, way === "none" ? null : secret(way === "password" ? "Password" : "Key", KEPT)]
+      : about.fields.map(([key, name, example]) => key === "secret" ? secret(name, KEPT, example) : key === "file" ? file(name) : field(name, text(key, { placeholder: example })));
+    return {
+      title: "Connect", about: "You only do this once. PandexAI only reads there, and never changes anything.", button: "Connect", fields,
+      act: async () => {
+        const { fileName: _name, ...sent } = form, made = await during(`Asking ${work.place.name === "Another program" ? "the program" : work.place.name}`, run => call("/api/connection", { ...sent, engine: kind, run }));
+        if (!made) return;
+        app.connections = made.connections;
+        work = { ...work, value: `connection:${made.id}`, connection: made.connections.find(c => c.id === made.id), form: {} };
+        took(made.tables);
+        go("add", work.value);
+      },
+    };
+  }
+
+  // A shop of many years has a lot of orders, and usually only the newer ones are needed.
+  function howLong() {
+    const { engine } = work.connection, spans = [["", engine === "analytics" ? "The last two years" : "Everything"], ["31", "The last month"], ["92", "The last three months"], ["365", "The last year"], ...(engine === "analytics" ? [["1825", "The last five years"]] : [["730", "The last two years"]])];
+    return engine === "api" ? null : field("How much of it", select("", spans, work.days ?? "", days => change({ days })), "Every time it is fetched, the time begins anew from that day.");
   }
 
   // ---------------------------------------------------------------- databases
@@ -219,15 +297,15 @@ function createSources({ h, icon, button, link, field, select, call, attempt, te
 
   const took = tables => Object.assign(work, { isDatabase: true, found: { kind: "database", tables }, table: null });
   async function seeTables() {
-    const found = await during("Looking at the tables", run => call("/api/source/look", { source: { kind: "database", connection: work.connection.id }, run }));
+    const found = await during("Looking at the tables", run => call("/api/source/look", { source: { kind: isProgram(work.kind) ? "program" : "database", connection: work.connection.id }, run }));
     if (found) { took(found.tables); drawParts(); }
   }
-  const sourceOf = table => ({ kind: "database", connection: work.connection.id, schema: table.schema, table: table.name, ...(work.take === "sums" ? { sums: work.sums } : work.take === "many" ? { limit: MOST } : {}) });
+  const sourceOf = table => isProgram(work.kind) ? { kind: "program", connection: work.connection.id, table: table.name, label: table.label, ...(work.days ? { days: Number(work.days) } : {}) } : ({ kind: "database", connection: work.connection.id, schema: table.schema, table: table.name, ...(work.take === "sums" ? { sums: work.sums } : work.take === "many" ? { limit: MOST } : {}) });
   const about = n => n >= 1e9 ? `${(n / 1e9).toLocaleString(undefined, { maximumFractionDigits: 1 })} billion` : n >= 1e6 ? `${(n / 1e6).toLocaleString(undefined, { maximumFractionDigits: 1 })} million` : number(n >= 1e4 ? Math.round(n / 1e3) * 1e3 : n);
 
   async function pickTable(index) {
     const mine = work, table = work.found.tables[index];
-    Object.assign(work, { table: index, name: table.name, isNamed: false, trouble: null, take: null, sums: null });
+    Object.assign(work, { table: index, name: table.label ?? table.name, isNamed: false, trouble: null, take: null, sums: null });
     drawParts();
     if (table.columns) return;
     try {
@@ -238,9 +316,9 @@ function createSources({ h, icon, button, link, field, select, call, attempt, te
   }
 
   function tableList() {
-    const { tables } = work.found, wanted = work.search.toLowerCase(), hits = tables.map((t, i) => [t, i]).filter(([t]) => `${t.schema}.${t.name}`.toLowerCase().includes(wanted)), most = 200;
+    const { tables } = work.found, wanted = work.search.toLowerCase(), hits = tables.map((t, i) => [t, i]).filter(([t]) => `${t.schema}.${t.label ?? t.name}`.toLowerCase().includes(wanted)), most = 200;
     const several = new Set(tables.map(t => t.schema)).size > 1;
-    const list = h("div", { class: "found", role: "group", "aria-label": "Tables" }, hits.slice(0, most).map(([t, i]) => h("button", { type: "button", "aria-pressed": String(i === work.table), onclick: () => pickTable(i) }, h("b", {}, t.name), h("small", {}, [several ? t.schema : null, t.is_view ? "view" : null, t.size ? `${about(t.size)} rows` : null].filter(Boolean).join(", ")))),
+    const list = h("div", { class: "found", role: "group", "aria-label": "Tables" }, hits.slice(0, most).map(([t, i]) => h("button", { type: "button", "aria-pressed": String(i === work.table), onclick: () => pickTable(i) }, h("b", {}, t.label ?? t.name), h("small", {}, [several ? t.schema : null, t.is_view ? "view" : null, t.size ? `${about(t.size)} rows` : null].filter(Boolean).join(", ")))),
       hits.length > most ? h("p", { class: "hint" }, `${number(hits.length - most)} more. Type part of the name to find them.`) : null, hits.length ? null : h("p", { class: "hint" }, tables.length ? "No table has this in its name." : "This user can't see any table there."));
     return h("div", { class: "finder" }, tables.length > 8 ? h("input", { type: "text", spellcheck: "false", "aria-label": "Find a table", placeholder: `Find one of ${amount(tables.length, "table")}`, value: work.search, oninput: event => { work.search = event.target.value; const box = page(".finder"); box.replaceWith(tableList()); page(".finder input").focus(); } }) : null, list);
   }
@@ -281,17 +359,17 @@ function createSources({ h, icon, button, link, field, select, call, attempt, te
 
   function foundForm() {
     const { found, isDatabase, kind } = work, count = found.tables.length, table = found.tables[work.table ?? 0];
-    const title = isDatabase ? "Choose a table" : kind === "paste" ? "This is what was read" : found.files ? amount(found.files.length, "file") : count > 1 ? `${count} tables found` : "Found it";
-    const another = () => change({ found: null, table: null, trouble: null }), more = isDatabase && work.table !== null ? howMuch(table) : null;
+    const title = isDatabase && isProgram(kind) ? "What do you need?" : isDatabase ? "Choose a table" : kind === "paste" ? "This is what was read" : found.files ? amount(found.files.length, "file") : count > 1 ? `${count} tables found` : "Found it";
+    const another = () => change({ found: null, table: null, trouble: null }), more = isDatabase && work.table !== null ? isProgram(kind) ? howLong() : howMuch(table) : null;
     return {
       title, ready: Boolean(table && work.name.trim()) && (!isDatabase || work.table !== null) && !(work.take === "sums" && !work.sums.date && !work.sums.groups.length), button: kind === "folder" && found.files.length > 1 ? `Add ${amount(found.files.length, "file")} as one table` : "Add this table",
       fields: [
-        isDatabase ? tableList() : h("p", { class: "chosen" }, h("span", {}, kind === "paste" ? "From the clipboard" : work.source.address ?? work.source.path), link("Change", another)),
+        isDatabase ? tableList() : h("p", { class: "chosen" }, h("span", {}, kind === "paste" ? "From the clipboard" : found.from ?? work.source.address ?? work.source.path), link("Change", another)),
         kind === "paste" ? h("label", { class: "pick" }, h("input", { type: "checkbox", checked: work.form.header !== false, onchange: event => understand(work.form.text, work.form.html, event.target.checked) }), h("span", {}, "The first row holds the names of the columns")) : null,
         found.files?.length > 1 ? h("p", { class: "hint" }, "A new column “source_file” says which file each row is from.") : null,
         more,
         field("Name", h("input", { type: "text", maxlength: 80, value: work.name, oninput: event => { work.name = event.target.value; work.isNamed = true; page(".panel .main").disabled = !work.name.trim() || isDatabase && work.table === null; } })),
-        kind === "paste" ? null : field("Fetch it again", select("", OFTEN, work.every, value => { work.every = Number(value); }), "While PandexAI is running. Dashboards that use it follow by themselves."),
+        kind === "paste" || kind === "pdf" ? null : field("Fetch it again", select("", OFTEN, work.every, value => { work.every = Number(value); }), "While PandexAI is running. Dashboards that use it follow by themselves."),
       ],
       act: add,
     };
@@ -302,7 +380,7 @@ function createSources({ h, icon, button, link, field, select, call, attempt, te
     let result;
     if (kind === "paste") result = await during("Adding it", () => call("/api/source/paste", { ...form, name, keep: true }));
     else {
-      const chosen = found.kind === "html" ? index + 1 : found.tables.length > 1 ? table.name : undefined;
+      const chosen = found.kind === "html" || found.kind === "pdf" ? index + 1 : found.tables.length > 1 ? table.name : undefined;
       const source = isDatabase ? sourceOf(table) : { ...work.source, table: chosen };
       result = await during(`Fetching ${name}`, run => call("/api/source/add", { source, name, every, run }));
     }
@@ -326,6 +404,8 @@ function createSources({ h, icon, button, link, field, select, call, attempt, te
     if (source.kind === "sql") {
       return h("div", { class: "origin" }, icon("sql"), h("p", {}, "The answer to a question about ", h("b", {}, source.from.map(label).join(", ") || "no file"), source.from.length ? ". It follows by itself when something changes there." : "."), h("div", {}, button("Open the question", () => openQuestion(source.query), "", "edit")));
     }
+    if (source.kind === "python") return madeByPython(source);
+    if (source.kind === "file") return h("div", { class: "origin" }, icon("pdf"), h("p", {}, "From ", h("b", {}, source.from), `, ${when(source.fetched)}. Compare it with the PDF once.`));
     const run = fetching.get(id);
     const again = attempt(async () => {
       const mine = crypto.randomUUID();
@@ -337,7 +417,7 @@ function createSources({ h, icon, button, link, field, select, call, attempt, te
         else tell("The newest numbers are here.");
       } catch (e) { if (e.message !== "Stopped.") throw e; } finally { fetching.delete(id); await refresh(); redraw(); }
     });
-    const place = source.kind === "database" ? "database" : source.kind === "folder" ? "folder" : "web";
+    const place = source.kind === "program" ? "plug" : source.kind === "database" ? "database" : source.kind === "folder" ? "folder" : "web";
     return h("div", { class: `origin${source.problem ? " late" : ""}` }, icon(source.problem ? "warn" : place),
       h("p", { title: source.address ?? null }, "From ", h("b", {}, source.from), `, fetched ${when(source.fetched)}.`, source.limited_to ? ` Only the first ${number(source.limited_to)} rows.` : "", source.problem ? h("span", {}, ` The last try didn't work. ${source.problem}`) : null),
       h("div", {}, run ? [h("span", { class: "track", role: "status", "aria-label": "Fetching the newest numbers" }), link("Stop", attempt(() => call("/api/stop", { run })))] : [
@@ -363,5 +443,5 @@ function createSources({ h, icon, button, link, field, select, call, attempt, te
     });
   }
 
-  return { draw, origin, stored, signOf: id => ({ web: "web", folder: "folder", database: "database", sql: "sql" })[app.sources[id]?.kind] };
+  return { draw, origin, stored, takePdf, signOf: id => ({ web: "web", folder: "folder", database: "database", sql: "sql", program: "plug", file: "pdf", python: "python" })[app.sources[id]?.kind] };
 }

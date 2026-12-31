@@ -43,11 +43,7 @@ class Alerts:
         return self._ask(_read_form(message), message.get("run"))
 
     def _ask(self, alert, run_id=None):
-        model = self.workspace.links.around(alert["file"])
-        for file_id in [alert["file"], *(t["file"] for t in (model or {"tables": []})["tables"])]:
-            self.workspace.refresh(file_id)
-        if model:
-            model = {**model, "tables": [{**t, "file": self.workspace.path(t["file"])} for t in model["tables"]]}
+        model = self.workspace.with_links(alert["file"])
         job = {"do": "watch", "file": self.workspace.path(alert["file"]), "what": alert["what"], "only": alert["only"], "per": alert["per"], "given": model}
         return self.workspace.ask("alerts", job, run_id)
 
@@ -87,7 +83,8 @@ class Alerts:
         """Changes when the numbers behind an alert do."""
         model = self.workspace.links.around(alert["file"])
         files = [alert["file"], *(t["file"] for t in (model or {"tables": []})["tables"])]
-        return {file: self.workspace.mark(file) for file in files} | ({"links": model["links"]} if model else {})
+        defined = self.workspace.defined()
+        return {file: self.workspace.mark(file) for file in files} | ({"links": model["links"]} if model else {}) | ({"defined": defined} if defined else {})
 
     def check(self):
         """Called every half minute. Only what rests on a changed file is calculated again."""

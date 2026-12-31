@@ -21,6 +21,7 @@ If no filename is given, it uses whatever "/pandex gather" last produced.
          total amount                      also: average, lowest, highest
          number of different customer_id   how many customers
          total profit / total amount       a ratio
+         Margin                            a key figure of pandex-figures.txt, see commands/dashboard.md
 
    - --by "<column or period>": one result for each value of a column (region),
      or for each day, week, month, quarter or year. "month of ship_date" picks one

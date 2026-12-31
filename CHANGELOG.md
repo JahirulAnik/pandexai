@@ -3,6 +3,45 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+- Pivot tables, like in Excel. Drag columns to the lines, the top or the filters, open and close groups,
+  show percent of the line, the column or everything, and click on a number to see the rows behind it.
+  They can be saved as an Excel file or put on a dashboard. On the command line: `/pandex pivot`.
+- Key figures of your own. `Margin = total profit / total amount in %` is written down once, in the app or
+  in `pandex-figures.txt`, and used by its name in charts, calculations, alerts, pivot tables and the chat.
+- Finished reports. "Save as" turns a dashboard into a PowerPoint, Word, PDF or Excel file, with real charts
+  and a sentence that says what is to be seen. "Scheduled mails" sends it by itself, such as every Monday at
+  7:00, with the newest data. On the command line: `/pandex report`.
+- `/pandex forecast`: how a number will probably go on, with the range in which it lies in 8 of 10 cases, and
+  how far off such a forecast was in the past. In a dashboard: `total amount by month forecast 3`.
+- `/pandex difference`: whether groups really differ or only by chance. `/pandex influences`: how much of the
+  differences each column explains.
+- `/pandex customers`: who comes back, the best customers, the good ones who have gone silent, and which few
+  products bring 80% of the sales.
+- Business programs as a source: Shopify, WooCommerce, Google Analytics, Salesforce, HubSpot, Stripe, Airtable,
+  and any other program that gives out JSON on the web. Lists that come in several parts are put together.
+- Tables from PDF files, also when they go on over several pages.
+- A Python page that works like Jupyter, with charts of matplotlib, a list of what is in memory, and
+  notebooks that can be opened and saved. Code only runs when you press the button, and in a new folder you
+  are asked first. The chat can't use it.
+- Older versions. Whenever a file changes, also in Excel, the version before is kept. "Versions" shows what
+  has changed since, brings it back, or saves it as a file of its own. Removed files can be brought back too.
+- Hidden columns. For each colleague you decide which columns they don't get, such as salaries. Their pages
+  don't hold them at all. `--hide salary` does the same for a dashboard that is made with the command.
+- Comments next to a dashboard, by you and your colleagues, and a place to write down what each column means.
+- The chat knows key figures, forecasts, tests and customers.
+
+### Changed
+- The bar on the left is sorted: files, dashboards, tools, and what goes to other people.
+- A window that is opened while another one is still loading isn't turned away any more.
+
+### Security
+- The processes in which the app reads files didn't leave out the folder with the data when they looked for
+  their own parts. A folder from somebody else with a file called `pandas.py` in it could have run code that
+  way. Now they never look there.
+
 ## [0.5.0] - 2026-12-31
 
 ### Added

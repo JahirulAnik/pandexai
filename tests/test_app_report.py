@@ -40,7 +40,7 @@ def check(entry, told, folder):
     for file in told["files"]:
         assert (folder / file["id"]).exists(), file
     for section in told["sections"]:
-        assert section.get("text") or section.get("table"), section["title"]
+        assert section.get("text") or section.get("table") or (folder / section["page"]).exists(), section["title"]
         for row in (section.get("table") or {"rows": []})["rows"]:
             assert len(row) == len(section["table"]["head"]), section["title"]
 
@@ -64,6 +64,9 @@ CASES = [
     ("calculate", ["example_orders.csv"], {"what": ["average amount"], "by": ["month", "region"]}), ("calculate", ["example_orders.csv"], {"by": ["region", "payment"]}),
     ("calculate", ["titanic.csv"], {"rows": True, "sort": "Fare", "top": 3}), ("calculate", ["titanic.csv"], {"rows": True, "only": ["Age is blank"]}),
     ("calculate", ["titanic.csv"], {"what": ["average Age, highest Fare"]}), ("calculate", ["titanic.csv"], {"only": ["Age > 200", "Sex = male"]}),
+    ("forecast", ["example_orders.csv"], {"what": "total amount", "per": "month", "steps": 3}), ("forecast", ["northwind_orders.csv"], {"per": "week", "only": ["ShipCountry = Germany"]}),
+    ("difference", ["example_orders.csv"], {"what": "amount", "between": "region"}), ("difference", ["titanic.csv"], {"what": "Survived", "between": "Sex", "value": "1"}), ("difference", ["titanic.csv"], {"what": "Embarked", "between": "Pclass"}),
+    ("influences", ["titanic.csv"], {"what": "Survived"}), ("influences", ["uci_automobile.csv"], {"what": "price"}), ("customers", ["example_orders.csv"], {}), ("customers", ["northwind_orders.csv"], {"customer": "CustomerID"}),
     ("anomalies", ["example_orders.csv", "example_customers.csv"], {}), ("anomalies", ["openflights_airlines.csv"], {}),
 ]
 
@@ -82,7 +85,7 @@ def test_every_command_can_be_explained():
     assert set(re.findall(r"(\w+):", listed)) == set(COMMANDS)
     page = (SCRIPTS_DIR / "web" / "app.js").read_text(encoding="utf-8")
     tools = re.search(r"const TOOLS = \{(.+?)\n  \};", page, re.DOTALL)[1]
-    assert set(re.findall(r"^    (\w+): \{", tools, re.MULTILINE)) == {*COMMANDS, "dashboard", "prepare", "store"}
+    assert set(re.findall(r"^    (\w+): \{", tools, re.MULTILINE)) == {*COMMANDS, "dashboard", "prepare", "store", "pivot"}
 
 
 def test_the_numbers_are_the_ones_from_the_report(tmp_path):

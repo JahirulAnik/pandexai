@@ -220,6 +220,31 @@ td.barred { background: linear-gradient(color-mix(in srgb, var(--accent) 16%, tr
 .matrix th button { color: inherit; }
 .matrix tr.sum th { border-bottom: 0; font-weight: 600; }
 .matrix .sum { font-weight: 600; color: var(--ink); }
+.meanings { margin: 0 0 10px; padding: 9px 12px; border-radius: 6px; background: var(--wash); font-size: 13px; }
+.meanings > div + div { margin-top: 4px; }
+.meanings dt { display: inline; font-weight: 600; }
+.meanings dt::after { content: ": "; }
+.meanings dd { display: inline; margin: 0; overflow-wrap: anywhere; }
+.pivot td, .pivot th { white-space: nowrap; }
+.pivot thead th { top: auto; text-align: right; }
+.pivot thead { position: sticky; top: 0; z-index: 2; background: var(--surface); }
+.pivot thead th.over { padding-bottom: 3px; border-bottom: 0; text-align: left; color: var(--ink); font-weight: 600; box-shadow: inset 1px 0 var(--grid); }
+.pivot thead .corner { min-width: 180px; padding-left: 0; text-align: left; vertical-align: bottom; }
+.pivot .corner button { width: 22px; height: 22px; margin-left: 6px; vertical-align: -2px; }
+.pivot .corner .sign { width: 14px; height: 14px; }
+.pivot tbody th { position: sticky; left: 0; z-index: 1; padding: 0 12px 0 calc(var(--level, 0) * 20px); text-align: left; font-variant-numeric: normal; background: var(--surface); color: var(--ink); font-weight: 400; }
+.pivot .group th, .pivot .group td { font-weight: 600; }
+.pivot .group:has([aria-expanded="true"]) td { color: var(--ink-2); font-weight: 500; }
+.pivot .sum, .pivot .group:has([aria-expanded="true"]) td.sum { color: var(--ink); font-weight: 600; }
+.pivot tr.sum th { padding-left: 0; border-bottom: 0; }
+.pivot .fold { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; font-weight: 600; }
+.pivot .fold .sign { width: 14px; height: 14px; color: var(--ink-2); transition: transform 120ms; }
+.pivot .fold[aria-expanded="true"] .sign { transform: rotate(90deg); }
+.pivot .leaf { padding-left: 19px; }
+.pivot .cell { text-align: inherit; font-variant-numeric: inherit; }
+.pivot td:has(.cell) { cursor: pointer; }
+.pivot td:has(.cell):hover { text-decoration: underline; text-underline-offset: 3px; }
+.pivot tbody tr:hover th, .pivot tbody tr:hover td { background: var(--wash); }
 .ringed { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 24px; }
 .ringed .ring { overflow: visible; }
 .ringed.tight { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 12px; }
@@ -302,11 +327,23 @@ select { background: var(--page); }
   .actions, .tools, .settings, .add, .pages .more, .filters .menu, .filters .button:not(.on) { display: none !important; }
   .tile { break-inside: avoid; }
   .scroll { max-height: none; }
+  .everything section + section { break-before: page; }
+  .pivot .corner button, .pivot .fold .sign { display: none; }
 }
+.part-name { margin: 6px 0 12px; font-size: 20px; }
 
 /* A single chart that belongs to something else, such as the answer to a question. */
+.range { fill: var(--accent); opacity: 0.14; }
+.line.ahead { stroke: var(--accent); stroke-dasharray: 5 5; }
+.column.ahead { fill: var(--accent); opacity: 0.32; }
+.whisker { fill: none; stroke: var(--ink-2); stroke-width: 1.25; }
 .bare .top, .bare .pages, .bare .filters, .bare footer { display: none; }
 .bare { padding: 2px; background: none; }
+.with-filters .filters { display: flex; }
+.tile .scroll:has(.pivot) { max-height: 560px; }
+.with-filters .scroll { max-height: none; overflow: visible; }
+.bare.with-filters { padding: 16px 2px 12px; }
+.with-filters .tile { width: max-content; min-width: 100%; padding-inline: 14px; border: 0; background: none; box-shadow: none; }
 
 .map { overflow: hidden; border-radius: 8px; background: color-mix(in srgb, var(--accent) 3%, var(--surface)); }
 .map .land { fill: color-mix(in srgb, var(--ink) 7%, var(--surface)); stroke: var(--surface); stroke-width: 1px; vector-effect: non-scaling-stroke; }

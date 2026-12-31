@@ -9,6 +9,7 @@ from checks import (
     safe_float,
 )
 from clean import CommandLine, open_table, resolve_input_path, run_command
+from meanings import meaning_of
 
 
 def profile_file(path):
@@ -45,6 +46,8 @@ def profile_table(path, df, duplicate_column_names, notes):
             "null_percent": round(float(series.isnull().mean() * 100), 2),
             "unique_count": int(series.nunique())
         }
+        if meaning := meaning_of(col, path):
+            col_info["meaning"] = meaning
 
         if col_info["null_percent"] == 100.0:
             col_info["all_values_null"] = True

@@ -18,6 +18,9 @@
 .team nav :is(a, button) { padding: 7px 13px; border: 0; border-radius: 9px; background: none; color: var(--on-side-2); text-decoration: none; cursor: pointer; transition: background-color 120ms; }
 .team nav [aria-current] { background: var(--side-2); color: var(--on-side); font-weight: 500; }
 .team .state { color: var(--on-side-2); font-size: 14px; }
+.team .comments { min-height: 34px; padding: 5px 13px; border: 1px solid var(--side-line); border-radius: 9px; background: none; color: var(--on-side); cursor: pointer; }
+.team .comments:hover { background: var(--side-2); }
+.team .beside { background: var(--desk); }
 .team iframe { flex: 1; width: 100%; border: 0; background: var(--desk); }
 .news { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 9px 20px; background: var(--accent-soft); }
 .news .button { min-height: 32px; padding: 4px 12px; }

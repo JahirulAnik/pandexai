@@ -15,6 +15,9 @@ Add a CSV, Excel or JSON file to the chat and write, for example:
 - "What changed between January and February?"
 - "Who are our ten best customers, and what did the north sell in March?"
 - "Check that no amount is negative and every order has a customer."
+- "Will we sell more next quarter? And who are the good customers that have stopped buying?"
+- "Is the average order in the north really higher, or is that chance?"
+- "Make PowerPoint slides about the sales for my boss."
 - "Make a dashboard with revenue per month and our ten best customers. Our color is #0a7d5a."
 
 You get the finished Excel files and dashboards as downloads. Your original file is never

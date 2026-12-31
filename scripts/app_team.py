@@ -26,7 +26,8 @@ STAY_SIGNED_IN = 30 * 24 * 3600
 FREE_TRIES = 5
 INVITED_FOR = 14 * 24 * 3600
 MAX_PEOPLE = 500
-EVERYBODY = {"id": "", "name": "", "sees": None}
+EVERYBODY = {"id": "", "name": "", "sees": None, "hides": []}
+MAX_COMMENT = 12_000
 
 
 def _hash(password, salt):
@@ -42,7 +43,7 @@ def _new_lock(password):
 class TeamHandler(Handler):
     def do_GET(self):
         team, path = self.server.team, unquote(urlsplit(self.path).path)
-        if re.fullmatch(r"/(base|team)\.css|/team\.js|/icon\.svg", path) and os.path.isfile(os.path.join(WEB, path[1:])):
+        if re.fullmatch(r"/(base|team|talk)\.css|/(team|talk)\.js|/icon\.svg", path) and os.path.isfile(os.path.join(WEB, path[1:])):
             return self.send_web(path[1:], PAGE_RULES)
         if invitation := re.fullmatch(r"/join/([\w-]{20,80})", path):
             return self.join_page("", invitation[1])
@@ -55,6 +56,8 @@ class TeamHandler(Handler):
         try:
             if path == "/list":
                 return self.send(json.dumps(team.shared(who)))
+            if (said := re.fullmatch(r"/([0-9a-f]{12})/comments", path)) and team.may_open(said[1], who):
+                return self.send(json.dumps({"comments": team.comments.all(said[1], self.author(who))}))
             if page and page[1] in {d["id"] for d in team.workspace.dashboards() if d["shared"]}:
                 team.workspace.refresh_dashboard(page[1])
                 rules = [("Content-Security-Policy", DASHBOARD_RULES)]
@@ -63,8 +66,34 @@ class TeamHandler(Handler):
             pass
         self.send("This dashboard isn't shared any more.", "text/plain; charset=utf-8", 404)
 
+    def author(self, who):
+        """What tells somebody's own comments apart: who they are, or with one password for all, their browser."""
+        return who["id"] or "guest-" + hashlib.sha256(self.cookie(COOKIE).encode()).hexdigest()[:16]
+
+    def comment(self, dashboard_id):
+        """Somebody says something about a dashboard. A page from somewhere else can't set this header."""
+        team, who = self.server.team, self.server.team.who(self.cookie(COOKIE))
+        try:
+            message = json.loads(self.rfile.read(self.body_length(MAX_COMMENT)) or b"{}")
+            if who is None or self.headers.get("X-Pandexai") != "team" or not isinstance(message, dict):
+                return self.send(json.dumps({"error": "Sign in again."}), status=403)
+            if not team.may_open(dashboard_id, who):
+                raise Problem("This dashboard isn't shared any more.")
+            author = self.author(who)
+            if message.get("do") == "remove":
+                found = team.comments.change(dashboard_id, str(message.get("id")), author)
+            elif message.get("do") == "done":
+                found = team.comments.change(dashboard_id, str(message.get("id")), author, bool(message.get("done")))
+            else:
+                found = team.comments.add(dashboard_id, message, who["name"] or str(message.get("name") or ""), author, self.came_from())
+            self.send(json.dumps({"comments": found}))
+        except (Problem, ValueError, OSError) as e:
+            self.send(json.dumps({"error": str(e) if isinstance(e, Problem) else "This didn't arrive."}), status=400)
+
     def do_POST(self):
         team, address = self.server.team, urlsplit(self.path)
+        if said := re.fullmatch(r"/([0-9a-f]{12})/comments", address.path):
+            return self.comment(said[1])
         try:
             form = parse_qs(self.rfile.read(self.body_length(4000)).decode("utf-8", "replace"))
         except Problem as e:
@@ -118,7 +147,7 @@ class TeamServer:
     def __init__(self, workspace, host="0.0.0.0", port=PORT):
         self.workspace, self.host, self.port = workspace, host, port
         self.file = os.path.join(workspace.store, "team.json")
-        self.server, self.problem = None, None
+        self.server, self.problem, self.comments = None, None, None
         self.tries = {}
         self.lock = threading.Lock()
 
@@ -138,7 +167,7 @@ class TeamServer:
     def status(self):
         saved = self._saved()
         people = [{
-            "id": p["id"], "name": p["name"], "sees": p["sees"], "has_password": "hash" in p, "is_invited": p.get("invite", {}).get("until", 0) > time.time(),
+            "id": p["id"], "name": p["name"], "sees": p["sees"], "hides": p.get("hides", []), "has_password": "hash" in p, "is_invited": p.get("invite", {}).get("until", 0) > time.time(),
         } for p in saved.get("people", [])]
         return {"on": self.running, "mode": saved.get("mode", "together"), "people": people, "has_password": "hash" in saved, "links": self._links() if self.running else [], "problem": self.problem}
 
@@ -180,7 +209,8 @@ class TeamServer:
     # ---------------------------------------------------------------- people
 
     def keep_person(self, message):
-        """Adds a colleague, or changes what they see. "sees" is {"column", "values"}, or None for everything."""
+        """Adds a colleague, or changes what they see. "sees" is {"column", "values"}, or None for all rows, and
+        "hides" are the columns that they don't get."""
         name, sees = " ".join(str(message.get("name") or "").split())[:80], message.get("sees")
         if not name:
             raise Problem("Type a name first.")
@@ -188,6 +218,7 @@ class TeamServer:
             sees = {"column": str(sees.get("column") or ""), "values": [str(v) for v in sees.get("values", [])][:300]}
             if not sees["column"] or not sees["values"]:
                 raise Problem(f"Choose at least one value that {name} may see.")
+        hides = list(dict.fromkeys(str(c)[:200] for c in message.get("hides") or []))[:200]
         with self.lock:
             saved = self._saved()
             people = saved.setdefault("people", [])
@@ -199,10 +230,10 @@ class TeamServer:
                     raise Problem(f"{MAX_PEOPLE} people are the most.")
                 person = {"id": secrets.token_hex(6)}
                 people.append(person)
-            person.update(name=name, sees=sees)
+            person.update(name=name, sees=sees, hides=hides)
             saved.setdefault("secret", secrets.token_hex(32))
             write_json(self.file, saved)
-        if sees:  # their pages take a moment, so they are made before somebody waits for them
+        if sees or hides:  # their pages take a moment, so they are made before somebody waits for them
             threading.Thread(target=self.shared, args=(person,), daemon=True).start()
         return {**self.status(), "id": person["id"]}
 
@@ -321,18 +352,28 @@ class TeamServer:
         return who if who and hmac.compare_digest(signature.encode(), self._sign(text + who.get("hash", "")).encode()) else None
 
     def page(self, dashboard_id, who):
-        """A dashboard as this person sees it. If they may only see some rows, there are no others in it."""
-        return self.workspace.private_page(dashboard_id, who["sees"]) if who["sees"] else self.workspace.page(dashboard_id, shared=True)
+        """A dashboard as this person sees it. If they may only see some rows or columns, there are no others in it."""
+        hides = who.get("hides") or []
+        return self.workspace.private_page(dashboard_id, who["sees"], hides) if who["sees"] or hides else self.workspace.page(dashboard_id, shared=True)
+
+    def may_open(self, dashboard_id, who):
+        """Whether somebody gets this dashboard at all."""
+        if self.comments is None or dashboard_id not in {d["id"] for d in self.workspace.dashboards() if d["shared"]}:
+            return False
+        try:
+            return bool(self.page(dashboard_id, who))
+        except (Problem, OSError):
+            return False
 
     def shared(self, who=EVERYBODY):
         settings, found = self.workspace.settings(), []
         for info in self.workspace.dashboards():
             if info["shared"]:
                 fresh = self.workspace.refresh_dashboard(info["id"])
-                if who["sees"]:
+                if who["sees"] or who.get("hides"):
                     try:
-                        self.workspace.private_page(info["id"], who["sees"])
+                        self.page(info["id"], who)
                     except (Problem, OSError):
                         continue  # without the column nobody can tell which rows are theirs
-                found.append({"id": fresh["id"], "title": fresh["title"], "built": fresh.get("built"), "problem": fresh.get("problem")})
+                found.append({"id": fresh["id"], "title": fresh["title"], "built": fresh.get("built"), "problem": fresh.get("problem"), "comments": sum(not c["done"] for c in self.comments.all(info["id"])) if self.comments else 0})
         return {"company": settings["company"], "logo": settings["logo"], "name": who["name"], "dashboards": found}

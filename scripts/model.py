@@ -218,21 +218,19 @@ class Model:
             return 0
         return self.owner[measure["column"]][0]
 
+    def place(self, measure, parts_of):
+        """Writes down which table each part of a number is counted in. Returns these tables."""
+        if measure["kind"] in parts_of:
+            return set().union(*(self.place(measure[part], parts_of) for part in parts_of[measure["kind"]]))
+        if measure["kind"] == "number":
+            return set()
+        measure["table"] = self.table_of(measure)
+        return {measure["table"]}
+
     def settle(self, visual, parts_of):
         """Writes down which table each number is counted in, and makes sure that this table knows what
         the chart is grouped by."""
-        leaves = []
-
-        def place(measure):
-            for part in parts_of.get(measure["kind"], ()):
-                place(measure[part])
-            if measure["kind"] not in parts_of and measure["kind"] != "number":
-                measure["table"] = self.table_of(measure)
-                leaves.append(measure)
-
-        for measure in [*visual["measures"], *([visual["against"]] if visual.get("against") else [])]:
-            place(measure)
-        tables = sorted({leaf["table"] for leaf in leaves})
+        tables = sorted({t for measure in [*visual["measures"], *([visual["against"]] if visual.get("against") else [])] for t in self.place(measure, parts_of)})
         for dimension in visual["by"]:
             column = dimension["column"]
             if "unit" in dimension and (dimension.pop("is_main", False) or tables and all(column == self.main_date_of(t) for t in tables)):

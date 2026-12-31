@@ -21,6 +21,9 @@ DASHBOARD_RULES = "sandbox allow-scripts allow-modals allow-downloads"
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
+    # A window asks for thirty files at once. With the usual five places in the queue, a second window that is
+    # opened at the same moment would be turned away.
+    request_queue_size = 128
     # On Windows, reusing an address would let two programs answer on the same port.
     allow_reuse_address = os.name != "nt"
 

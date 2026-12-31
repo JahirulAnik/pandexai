@@ -6,7 +6,7 @@
 function createSharing({ h, icon, button, link, field, select, call, attempt, tell, trouble, choose, go, app, refresh, when, amount, label, sharing, shown }) {
   const page = selector => document.querySelector(selector);
   const WORDS = "amber anchor apple bamboo basil birch cedar cherry clover copper coral falcon fern ginger harbor hazel island ivory jasmine kettle lantern lemon maple meadow olive orchid pebble pepper quartz raven river saffron silver spruce sunset thunder tulip velvet walnut willow".split(" ");
-  let online = null, choices = null, draft = blank(), timer = 0;
+  let online = null, choices = null, columnsShared = [], draft = blank(), timer = 0;
 
   function blank() { return { password: null, isOpen: false, trouble: null, form: null, open: null, place: null, own: null, busy: null }; }
   const isShown = () => shown() === "team|";
@@ -52,6 +52,7 @@ function createSharing({ h, icon, button, link, field, select, call, attempt, te
     const [seen, columns] = await Promise.all([call("/api/online", {}), call("/api/team/choices", {})]);
     online = seen;
     choices = columns.choices;
+    columnsShared = columns.columns;
     draw();
     follow();
   }
@@ -90,12 +91,12 @@ function createSharing({ h, icon, button, link, field, select, call, attempt, te
     const { team } = app, isEach = team.mode === "each";
     const way = (mode, name, text) => h("label", { class: "pick" }, h("input", { type: "radio", name: "mode", checked: (team.mode === "each") === (mode === "each"), onchange: () => changeTeam({ mode }, mode === "each" ? "Only people with an invitation get in now." : team.has_password ? "The password for everybody works again." : null) }), h("span", {}, h("b", {}, name), h("small", {}, text)));
     return h("section", { class: "group" }, h("h2", { id: "who" }, "Who may come in"),
-      h("div", { class: "either", role: "radiogroup", "aria-labelledby": "who" }, way("together", "One password for everybody", "Everybody sees the same."), way("each", "Each person signs in by themselves", "You decide which rows somebody sees, and can take it back from one person.")),
+      h("div", { class: "either", role: "radiogroup", "aria-labelledby": "who" }, way("together", "One password for everybody", "Everybody sees the same."), way("each", "Each person signs in by themselves", "You decide which rows and columns somebody sees, and can take it back from one person.")),
       isEach ? [team.people.length ? h("ul", { class: "rows people" }, team.people.map(personRow)) : null,
         draft.form && !draft.form.id ? h("div", { class: "rows people" }, h("div", { class: "wide alone" }, personForm(null))) : h("div", { class: "below" }, button("Add a colleague", () => edit(null), team.people.length ? "" : "main", "plus"))] : null);
   }
 
-  const seesOf = p => p.sees ? `Sees only rows where ${p.sees.column} is ${few(p.sees.values, "or")}` : "Sees everything you share";
+  const seesOf = p => `${p.sees ? `Sees only rows where ${p.sees.column} is ${few(p.sees.values, "or")}` : p.hides.length ? "Sees all rows" : "Sees everything you share"}${p.hides.length ? `, but not ${few(p.hides, "or")}` : ""}`;
   const stateOf = p => p.has_password ? p.is_invited ? "Has a password, and a new invitation" : "Has signed up" : p.is_invited ? "Invited, but hasn't signed up yet" : "Not invited yet";
 
   function personRow(p) {
@@ -133,7 +134,7 @@ function createSharing({ h, icon, button, link, field, select, call, attempt, te
 
   function edit(p) {
     draft.open = null;
-    draft.form = { id: p?.id ?? null, name: p?.name ?? "", some: Boolean(p?.sees), column: p?.sees?.column ?? null, values: [...p?.sees?.values ?? []], search: "" };
+    draft.form = { id: p?.id ?? null, name: p?.name ?? "", some: Boolean(p?.sees), column: p?.sees?.column ?? null, values: [...p?.sees?.values ?? []], search: "", hides: [...p?.hides ?? []] };
     draw();
     page(".person input")?.focus();
   }
@@ -146,7 +147,7 @@ function createSharing({ h, icon, button, link, field, select, call, attempt, te
       h("label", { class: "pick" }, h("input", { type: "checkbox", checked: f.values.includes(v), onchange: event => { f.values = event.target.checked ? [...f.values, v] : f.values.filter(x => x !== v); page(".person .many").textContent = many(); } }), h("span", {}, v))));
     const many = () => f.values.length ? `${few(f.values, "and")}` : "Nothing chosen yet";
     const save = attempt(async () => {
-      const made = await send("/api/team/person", { id: f.id, name: f.name, sees: f.some ? { column: f.column, values: f.values } : null }, "wrong");
+      const made = await send("/api/team/person", { id: f.id, name: f.name, sees: f.some ? { column: f.column, values: f.values } : null, hides: f.hides }, "wrong");
       if (!made) return;
       app.team = made;
       draft.form = null;
@@ -159,6 +160,8 @@ function createSharing({ h, icon, button, link, field, select, call, attempt, te
       f.some && columns.length ? [field("Rows are theirs if", select("", columns.map(c => [c.column, `${c.column} is one of these`]), f.column, value => { Object.assign(f, { column: value, values: [], search: "" }); draw(); })),
         h("div", { class: "field" }, all.length > 8 ? h("input", { type: "text", "aria-label": "Find a value", placeholder: `Find one of ${amount(all.length, "value")}`, value: f.search, oninput: event => { f.search = event.target.value; page(".person .values").replaceWith(list()); } }) : null, list(), h("p", { class: "hint many", role: "status" }, many())),
         h("p", { class: "hint" }, column?.dashboards.length ? `This column is in ${listed([...new Set(column.dashboards)])}. Other dashboards stay hidden from ${who() === "they" ? "them" : who()}.` : "No shared dashboard has this column at the moment.")] : null,
+      columnsShared.length || f.hides.length ? h("div", { class: "field" }, h("span", {}, "Hide these columns"), h("div", { class: "values", role: "group", "aria-label": "Columns to hide" }, [...new Set([...columnsShared, ...f.hides])].map(c => h("label", { class: "pick" }, h("input", { type: "checkbox", checked: f.hides.includes(c), onchange: event => { f.hides = event.target.checked ? [...f.hides, c] : f.hides.filter(x => x !== c); } }), h("span", {}, c)))),
+        h("p", { class: "hint" }, `Charts that use them are left out, and nothing of them is in the page that ${who() === "they" ? "they get" : `${who()} gets`}.`)) : null,
       draft.wrong && trouble(draft.wrong),
       h("div", { class: "ends" }, h("button", { class: "button main" }, p ? "Save" : "Add and invite"), button("Cancel", () => { draft.form = draft.wrong = null; draw(); }, "quiet")));
   }

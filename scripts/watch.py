@@ -28,7 +28,7 @@ def watched(path, what, only=(), per=None, given=None):
     if only:
         table, dates = restrict(table, dates, only)
     measure = visual["measures"][0]
-    found = {"what": measure_label(measure), "rows": len(table), "adds_up": bool(_is_additive(measure))}
+    found = {"what": measure_label(measure), "rows": len(table), "adds_up": bool(_is_additive(measure)), **({"unit": measure["unit"]} if measure.get("unit") else {})}
     if not per:
         whole = evaluate(table, dates, measure, []) if len(table) else []
         return {**found, "value": tidy(whole.iloc[0]) if len(whole) else 0 if found["adds_up"] else None, "periods": []}

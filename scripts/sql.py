@@ -160,19 +160,23 @@ class Files:
         words = {word.lower() for word in re.findall(r"\w+", query)}
         return {name: path for name, path in find_tables(self.folder).items() if name.lower() in words}
 
-    def ask(self, query, limit=MAX_ROWS):
-        """Returns (the answer as a table, its columns, whether it was cut off, the files it is from, notes)."""
+    def ask(self, query, limit=MAX_ROWS, given=None):
+        """Returns (the answer as a table, its columns, whether it was cut off, the files it is from, notes).
+        Tables that are given with a name come before files that have the same one."""
+        given = {name.lower(): table for name, table in (given or {}).items()}
         query = translated(only_reading(query, ALSO_READING))
         if re.fullmatch(r"show\s+(all\s+)?tables", query, re.IGNORECASE):
             tables = find_tables(self.folder)
             return pd.DataFrame({"table": list(tables), "file": list(tables.values())}), [{"name": "table", "kind": "text"}, {"name": "file", "kind": "text"}], False, [], []
-        used = self.used_in(query)
+        used = {name: path for name, path in self.used_in(query).items() if name.lower() not in given}
         for name, path in used.items():
             self.load(name, path)
         # On a line of its own, which is hung up afterwards. Whatever happens there, the loaded tables are
         # as they were, and an answer that was cut off isn't in the way of the next one.
         line = self.connection.cursor()
         try:
+            for name, table in given.items():
+                line.register(name, table)
             line.begin()
             answer = line.execute(query)
             columns = [{"name": str(d[0]), "kind": kind_of(d[1])} for d in answer.description or []]

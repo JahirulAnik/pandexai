@@ -164,6 +164,116 @@ function isAdditive(measure) {
 }
 const emptyValue = measure => isAdditive(measure) || measure.kind === "different" ? 0 : null;
 
+// ---------------------------------------------------------------- how it will go on
+//
+// The same as in forecaster.py: the level and the direction of the newest periods, damped with every step,
+// and the usual course of a year or week if the past clearly has one.
+
+const SEASON = { day: 7, week: 52, month: 12, quarter: 4, year: 1 }, USUAL_STEPS = { day: 14, week: 8, month: 3, quarter: 2, year: 1 }, FEWEST = 6, LONGEST = 400;
+const addAll = numbers => numbers.reduce((sum, n) => sum + n, 0);
+
+function slowPart(values, season) {
+  const n = values.length, half = Math.floor(season / 2);
+  if (n < 3 * season) {
+    const slope = addAll(values.slice(season).map((v, i) => v - values[i])) / ((n - season) * season), from = n - Math.floor(n / season) * season;
+    const start = addAll(values.slice(from).map((v, i) => v - slope * (from + i))) / (n - from);
+    return values.map((_v, i) => start + slope * i);
+  }
+  const ends = season % 2 ? 1 : 0.5;
+  return values.map((_v, i) => i < half || i >= n - half ? null : (values[i - half] * ends + addAll(values.slice(i - half + 1, i + half)) + values[i + half] * ends) / season);
+}
+
+function course(values, season, times) {
+  const sums = Array(season).fill(0), counts = Array(season).fill(0), slow = slowPart(values, season);
+  if (times && slow.some(middle => middle !== null && middle <= 0)) return null;
+  slow.forEach((middle, i) => { if (middle !== null) { sums[i % season] += times ? values[i] / middle : values[i] - middle; counts[i % season] += 1; } });
+  let found = sums.map((sum, j) => sum / counts[j]);
+  if (season > 12) found = found.map((_f, j) => addAll([-2, -1, 0, 1, 2].map(k => found[(j + k + season) % season])) / 5);
+  const average = addAll(found) / season;
+  return times && Math.min(...found) <= 0 ? null : found.map(f => times ? f / average : f - average);
+}
+
+function follow(values, alpha, beta, damping) {
+  const first = values.slice(0, 12), middle = (first.length - 1) / 2, mean = addAll(first) / first.length;
+  let slope = beta === null ? 0 : addAll(first.map((v, i) => (i - middle) * (v - mean))) / addAll(first.map((_v, i) => (i - middle) ** 2));
+  let level = beta === null ? addAll(values.slice(0, 4)) / 4 : mean - slope * (middle + 1);
+  const errors = [];
+  for (const value of values) {
+    const guess = level + damping * slope, error = value - guess;
+    errors.push(error);
+    level = guess + alpha * error;
+    slope = beta === null ? 0 : damping * slope + alpha * beta * error;
+  }
+  return [level, slope, errors];
+}
+
+function forecastOf(past, unit, steps) {
+  const values = past.slice(-LONGEST), n = values.length, season = SEASON[unit];
+  if (n < FEWEST) return null;
+  const ways = [[null, [0], 0]];
+  if (season > 1 && n >= season + Math.max(2, Math.floor(season / 4))) {
+    const parts = season > 12 ? 13 : season - 1;
+    for (const [way, pattern] of [["plus", course(values, season, false)], ["times", Math.min(...values) > 0 ? course(values, season, true) : null]]) if (pattern) ways.push([way, pattern, parts]);
+  }
+  const least = Math.max(addAll(values.map(v => v * v)) / n * 1e-9, 1e-300);
+  let best = null;
+  for (const [way, pattern, parts] of ways) {
+    const at = values.map((_v, i) => pattern[i % pattern.length]), plain = values.map((v, i) => way === "times" ? v / at[i] : v - at[i]);
+    for (const [beta, damping, used] of [[null, 0, 2], ...[0.05, 0.1, 0.2, 0.4].flatMap(b => [0.85, 0.95, 0.98].map(d => [b, d, 5]))]) {
+      for (const alpha of [0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]) {
+        const [level, slope, errors] = follow(plain, alpha, beta, damping), error = addAll(errors.map((e, i) => (way === "times" ? e * at[i] : e) ** 2)) / n;
+        const score = n * Math.log(Math.max(error, least)) + (used + parts) * Math.log(n);
+        if (!best || score < best.score) best = { score, way, pattern, alpha, beta, damping, level, slope, squares: addAll(errors.map(e => e * e)), used: used + parts };
+      }
+    }
+  }
+  const { way, pattern, alpha, beta, damping, level, slope } = best, left = Math.max(n - best.used, n / 4), spread = best.squares / left, width = 1.2816 * (1 + 0.72 / left);
+  const result = { values: [], low: [], high: [], season: way !== null }, neverBelow = Math.min(...values) >= 0;
+  let together = 0, more = 1 + (way ? season / n : 0);
+  for (let step = 1; step <= steps; step++) {
+    if (step > 1) more += (alpha * (1 + (beta ?? 0) * together)) ** 2;
+    together += damping ** step;
+    const part = pattern[(n + step - 1) % pattern.length], middle = level + slope * together, reach = width * Math.sqrt(spread * more);
+    const numbers = [0, -reach, reach].map(r => way === "times" ? (middle + r) * part : middle + r + part).map(v => neverBelow ? Math.max(0, v) : v);
+    ["values", "low", "high"].forEach((name, i) => result[name].push(numbers[i]));
+  }
+  return result;
+}
+
+// An average that is missing for a period lies between the ones around it.
+function withoutGaps(values) {
+  const known = values.map((v, i) => v === null ? -1 : i).filter(i => i >= 0);
+  if (known.length < FEWEST || known.length < values.length * 2 / 3) return null;
+  const filled = [...values];
+  known.slice(1).forEach((b, k) => { const a = known[k]; for (let i = a + 1; i < b; i++) filled[i] = values[a] + (values[b] - values[a]) * (i - a) / (b - a); });
+  return filled.slice(known[0], known.at(-1) + 1);
+}
+
+// Everything until the end of the chosen range is the past, also what lies before its beginning.
+function goOn(data, visual, selection, view, gap) {
+  const measure = visual.measures[0], dim = data.dims[visual.by[0].dim], { unit } = view, until = { ...selection, range: selection.range ? [-Infinity, selection.range[1]] : null };
+  const [first, last] = spanOf(data, visual.by[0].dim, until, tablesOf(measure));
+  if (!(first <= last)) return;
+  const starts = periodsBetween(first, last, unit), found = addUp(data, matchingLines(data, until), measure, i => dim.codes[i] === null ? null : periodStart(dim.codes[i], unit));
+  const done = starts.filter(start => isComplete(start, unit, first, last, gap)), numbers = done.map(start => found.get(start) ?? (isAdditive(measure) ? 0 : null)), values = withoutGaps(numbers);
+  const newest = periodStart(last, unit), steps = (done.at(-1) < newest ? 1 : 0) + (visual.ahead === "auto" ? USUAL_STEPS[unit] : visual.ahead), guess = values && numbers.at(-1) !== null ? forecastOf(values, unit, steps) : null;
+  view.forecast = null;
+  if (!guess) return;
+  const known = new Map(view.periods.map((p, i) => [p.start, i])), nothing = () => view.periods.map(() => null);
+  const ahead = { values: nothing(), low: nothing(), high: nothing(), season: guess.season, from: known.get(done.at(-1)) ?? null, last: numbers.at(-1) };
+  let start = done.at(-1);
+  for (let step = 0; step < steps; step++) {
+    start = nextPeriod(start, unit);
+    let i = known.get(start);
+    if (i === undefined) {
+      i = view.periods.push({ start, complete: false, future: true }) - 1;
+      view.series[0].values.push(null);
+    }
+    for (const name of ["values", "low", "high"]) ahead[name][i] = guess[name][step];
+  }
+  view.forecast = ahead;
+}
+
 // ---------------------------------------------------------------- what each visual shows
 //
 // A view holds the finished numbers of a visual. The chart and its table are both drawn from
@@ -242,6 +352,7 @@ function timeView(data, visual, selection) {
   const view = { kind: "time", unit, last, periods, series, canZoom: time.dim === data.date && UNITS.indexOf(unit) > UNITS.indexOf(data.step) };
   if (visual.against) view.before = valuesFor(lines, visual.against, spanOf(data, time.dim, selection, tablesOf(visual.against)));
   if (!split && (visual.versus || visual.run || visual.change || visual.smooth)) compareOverTime(data, visual, selection, view, gap);
+  if (!split && visual.ahead) goOn(data, visual, selection, view, gap);
   return view;
 }
 
@@ -381,6 +492,81 @@ function matrixView(data, visual, selection) {
   };
 }
 
+// A pivot table: every value is added up for each group of rows and of columns, and for all of their groups
+// above. Averages and shares are calculated from the rows again, so the totals of them are right too.
+const CYCLES = { month: ["quarter", "year"], quarter: ["year"], day: ["month"] };
+const isCyclic = (by, d) => d.unit === "weekday" || (CYCLES[d.unit] ?? []).some(unit => by.some(other => other.dim === d.dim && other.unit === unit));
+function partOf(day, unit) {
+  if (unit === "weekday") return ((day + 3) % 7 + 7) % 7;
+  const date = new Date(day * DAY);
+  return unit === "month" ? date.getUTCMonth() : unit === "quarter" ? Math.floor(date.getUTCMonth() / 3) : date.getUTCDate();
+}
+
+function pivotView(data, visual, selection, sort = null) {
+  const { by, measures } = visual, split = by.length - (visual.across ?? 0), owner = ownerOf(data), used = tablesIn(visual), WIDE = 2 ** 21, NONE = Infinity;
+  const keys = by.map(d => {
+    const { codes, type } = data.dims[d.dim], cyclic = isCyclic(by, d);
+    return type !== "date" ? i => codes[i] : i => codes[i] === null ? NONE : cyclic ? partOf(codes[i], d.unit) : periodStart(codes[i], d.unit);
+  });
+  const side = () => [{ id: 0, level: 0, code: null, path: [], children: new Map() }], down = side(), across = side(), sums = new Map();
+  const walk = (nodes, some, i, path) => {
+    let at = nodes[0];
+    path.length = 1;
+    some.forEach((key, level) => {
+      const code = key(i);
+      let next = at.children.get(code);
+      if (!next) nodes.push(next = { id: nodes.length, level: level + 1, code, path: [...at.path, code], children: new Map() }), at.children.set(code, next);
+      path.push(next.id);
+      at = next;
+    });
+  };
+  const rowPath = [0], columnPath = [0], rowKeys = keys.slice(0, split), columnKeys = keys.slice(split);
+  for (const i of matchingLines(data, selection)) {
+    if (owner && !used.includes(owner[i])) continue;
+    walk(down, rowKeys, i, rowPath);
+    walk(across, columnKeys, i, columnPath);
+    for (const r of rowPath) for (const c of columnPath) {
+      let cell = sums.get(r * WIDE + c);
+      if (!cell) sums.set(r * WIDE + c, cell = measures.map(emptySum));
+      measures.forEach((measure, m) => addLine(cell[m], measure, data, i, owner));
+    }
+  }
+  const plain = (r, c, m) => { const cell = sums.get(r * WIDE + c); return cell ? resultOf(cell[m], measures[m]) : null; };
+  const value = (r, c, m) => {
+    const own = plain(r, c, m);
+    if (!visual.part || own === null || !isAdditive(measures[m])) return own;
+    const whole = visual.part === "row" ? plain(r, 0, m) : visual.part === "column" ? plain(0, c, m) : plain(0, 0, m);
+    return whole ? own / whole : null;
+  };
+  let hidden = 0;
+  const own = visual.order ? { column: 0, measure: 0, direction: visual.order === "high" ? -1 : 1 } : null;
+  const sorted = (node, isRow) => {
+    let children = [...node.children.values()].sort((a, b) => a.code - b.code || 0);
+    const arrange = order => {
+      const values = new Map(children.map(n => [n.id, plain(n.id, order.column, order.measure)]));
+      children.sort((a, b) => { const [x, y] = [values.get(a.id), values.get(b.id)]; return x === null || y === null ? (x === null) - (y === null) : (x - y) * order.direction; });
+    };
+    if (!isRow) return children;
+    if (visual.top && node.level === split - 1) {
+      arrange(own ?? { column: 0, measure: 0, direction: -1 });
+      hidden += Math.max(0, children.length - visual.top);
+      children = children.slice(0, visual.top);
+    }
+    if (sort ?? own) arrange(sort ?? own);
+    return children;
+  };
+  const rows = [], columns = [];
+  const list = (node, isRow, into) => { for (const child of sorted(node, isRow)) {
+    const isGroup = child.children.size > 0, entry = { id: child.id, level: child.level, path: child.path, isGroup };
+    if (isRow) into.push(entry);
+    list(child, isRow, into);
+    if (!isRow && (!isGroup || child.children.size > 1)) into.push(entry);
+  } };
+  list(down[0], true, rows);
+  list(across[0], false, columns);
+  return { kind: "pivot", split, rows, columns, value, hidden, count: sums.size };
+}
+
 // One dot for each value: how much on one side, how much on the other.
 function scatterView(data, visual, selection) {
   const [a, b] = visual.measures, dimIndex = visual.by[0].dim, dim = data.dims[dimIndex], lines = matchingLines(data, selection, dimIndex), picked = selection.picks.get(dimIndex) || new Set();
@@ -490,16 +676,20 @@ function cardView(data, visual, selection) {
 
 const VIEWS = {
   card: cardView, line: timeView, area: timeView, bars: groupView, stacked: groupView, treemap: groupView, funnel: groupView, donut: shareView, waterfall: waterfallView,
-  map: mapView, heatmap: heatView, matrix: matrixView, scatter: scatterView, spread: spreadView, table: listView, text: textView,
+  map: mapView, heatmap: heatView, matrix: matrixView, scatter: scatterView, spread: spreadView, table: listView, pivot: pivotView, text: textView,
 };
 
-function viewOf(data, visual, selection = NO_FILTER) {
+function viewOf(data, visual, selection = NO_FILTER, sort = null) {
   const isTime = visual.by.length > 0 && data.dims[visual.by[0].dim].type === "date";
   const view = VIEWS[visual.type] ?? (isTime ? timeView : visual.type === "share" ? shareView : groupView);
-  return view(data, visual, selection);
+  return view(data, visual, selection, sort);
 }
 
 // ---------------------------------------------------------------- names, and which visuals are possible
+
+// A key figure can have a unit of its own, such as %. It counts as long as the visual has none.
+const unitOf = (visual, i = 0) => visual.unit ?? visual.measures[i]?.unit ?? null;
+const withUnit = visual => visual.unit || !visual.measures.length || visual.measures.some(m => m.unit !== visual.measures[0].unit) ? visual : { ...visual, unit: visual.measures[0].unit ?? null };
 
 // "Ship country" inside a sentence, but "ID" and "EAN" stay as they are.
 function inSentence(label) {
@@ -513,14 +703,15 @@ function plural(text) {
 
 const SIGN_OF = { ratio: "/", times: "*", plus: "+", minus: "-" };
 
-// a - (b + c) and (a + b) / c need brackets, a + b * c doesn't.
+// a - (b + c) and (a + b) / c need brackets, a + b * c doesn't. A key figure with a name never does.
 function combined(measure, write) {
-  const sum = m => m.kind === "plus" || m.kind === "minus", product = m => m.kind === "ratio" || m.kind === "times", [first, second] = PARTS_OF[measure.kind].map(part => measure[part]);
+  const sum = m => !m.figure && (m.kind === "plus" || m.kind === "minus"), product = m => !m.figure && (m.kind === "ratio" || m.kind === "times"), [first, second] = PARTS_OF[measure.kind].map(part => measure[part]);
   const needs = (m, isSecond) => sum(m) && (product(measure) || isSecond) || product(m) && product(measure) && isSecond;
   return [first, second].map((m, i) => needs(m, i === 1) ? `(${write(m)})` : write(m)).join(` ${SIGN_OF[measure.kind]} `);
 }
 
 function measureLabel(data, measure) {
+  if (measure.figure) return measure.figure;
   if (measure.kind === "rows") return measure.table ? `Number of ${plural(inSentence(data.tables[measure.table].label))}` : "Number of rows";
   if (measure.kind === "number") return String(measure.value);
   if (PARTS_OF[measure.kind]) {
@@ -536,8 +727,12 @@ function titleOf(data, visual, unit) {
   if (visual.type === "text") return "";
   if (visual.type === "spread") return `Spread of ${inSentence(data.amounts[visual.measures[0].amount].label)}`;
   const names = visual.measures.map(m => measureLabel(data, m)), what = visual.type === "scatter" ? `${names[0]} and ${inSentence(names[1])}` : names.length > 1 ? "Overview" : names[0];
+  if (visual.type === "pivot") {
+    const listed = some => some.map(d => d.unit ? d.unit : inSentence(data.dims[d.dim].label)).join(" and "), split = visual.by.length - (visual.across ?? 0);
+    return `${names[0]}${names.slice(1).map(name => `, ${inSentence(name)}`).join("")}${split ? ` by ${listed(visual.by.slice(0, split))}` : ""}${visual.across ? ` for each ${listed(visual.by.slice(split))}` : ""}${visual.part ? ", in shares" : ""}`;
+  }
   const by = visual.by.map(d => d.unit ? unit || d.unit : inSentence(data.dims[d.dim].label)), text = by.length ? `${what} by ${by.join(" and ")}` : what;
-  const more = [visual.run === "year" ? "added up within the year" : visual.run ? "added up" : null, visual.smooth ? `average of ${visual.smooth} ${plural(unit || visual.by[0]?.unit || "period")}` : null, visual.against ? `compared with ${inSentence(measureLabel(data, visual.against))}` : visual.versus && !visual.change ? "compared with last year" : null, visual.type === "share" && by.length === 2 ? "in shares" : null].filter(Boolean);
+  const more = [visual.run === "year" ? "added up within the year" : visual.run ? "added up" : null, visual.smooth ? `average of ${visual.smooth} ${plural(unit || visual.by[0]?.unit || "period")}` : null, visual.against ? `compared with ${inSentence(measureLabel(data, visual.against))}` : visual.versus && !visual.change ? "compared with last year" : null, visual.type === "share" && by.length === 2 ? "in shares" : null, visual.ahead ? "with a forecast" : null].filter(Boolean);
   const full = [text, ...more].join(", ");
   return !visual.change ? full : visual.against ? `How far ${inSentence(text)} is from ${inSentence(measureLabel(data, visual.against))}` : `Growth of ${inSentence(full)}${visual.versus ? ", compared with last year" : ""}`;
 }
@@ -558,6 +753,7 @@ function quoted(name) {
 }
 
 function measureText(data, measure) {
+  if (measure.figure) return measure.figure;
   if (measure.kind === "rows") return `number of rows${measure.table ? ` in ${quoted(data.tables[measure.table].name)}` : ""}`;
   if (measure.kind === "number") return String(measure.value);
   if (PARTS_OF[measure.kind]) return combined(measure, m => measureText(data, m));
@@ -569,6 +765,12 @@ function measureText(data, measure) {
 function visualText(data, visual) {
   if (visual.type === "text") return `text: ${visual.words.replace(/\s+/g, " ")}`;
   const by = visual.by.map(d => d.unit ? `${d.unit} of ${quoted(data.dims[d.dim].name)}` : quoted(data.dims[d.dim].name));
+  if (visual.type === "pivot") {
+    const split = by.length - (visual.across ?? 0);
+    const line = [`pivot of ${visual.measures.map(m => measureText(data, m)).join(", ")}`, split ? `by ${by.slice(0, split).join(", ")}` : "", visual.across ? `across ${by.slice(split).join(", ")}` : "", visual.part ? `as share of ${visual.part === "all" ? "all" : `the ${visual.part}`}` : "",
+      visual.order ? `${visual.order === "high" ? "highest" : "lowest"} first` : "", visual.top ? `top ${visual.top}` : "", visual.unit ? `in ${visual.unit}` : "", visual.size ?? ""].filter(Boolean).join(" ");
+    return visual.title ? `${visual.title.replaceAll(":", " -").replaceAll('"', "'")}: ${line}` : line;
+  }
   const isListed = visual.type === "table" || visual.type === "scatter";
   let text = visual.type === "spread" ? `spread of ${quoted(data.amounts[visual.measures[0].amount].name)}` : (isListed ? `${visual.type} of ` : "") + visual.measures.map(m => measureText(data, m)).join(", ");
   if (by.length) text += ` by ${by.join(" and ")}`;
@@ -578,6 +780,7 @@ function visualText(data, visual) {
   if (visual.smooth) text += ` smoothed over ${visual.smooth}`;
   if (visual.versus) text += visual.against ? ` vs ${measureText(data, visual.against)}` : " vs last year";
   if (visual.change) text += " as growth";
+  if (visual.ahead) text += visual.ahead === "auto" ? " forecast" : ` forecast ${visual.ahead}`;
   if (visual.goal !== null && visual.goal !== undefined) text += ` goal ${visual.goal}`;
   if (visual.unit) text += ` in ${visual.unit}`;
   if (visual.size) text += ` ${visual.size}`;
@@ -629,7 +832,7 @@ function readable(color, surface) {
 
 if (typeof module !== "undefined") {
   module.exports = {
-    viewOf, layoutText, visualText, possibleTypes, titleOf, measureLabel, readable, contrast, periodStart, nextPeriod, yearEarlier, UNITS,
+    viewOf, forecastOf, layoutText, visualText, possibleTypes, titleOf, measureLabel, readable, contrast, periodStart, nextPeriod, yearEarlier, UNITS,
   };
 }
 
@@ -639,7 +842,7 @@ if (typeof document !== "undefined") (() => {
   const pristine = document.documentElement.cloneNode(true); // what "Save" writes, with new data in it
   const data = JSON.parse(document.getElementById("data").textContent);
   const selection = { range: null, picks: new Map() };
-  const state = { editing: false, tables: new Set(), sorts: new Map(), menu: null, search: "", page: 0 };
+  const state = { editing: false, tables: new Set(), sorts: new Map(), folds: new Map(), told: new Set(), menu: null, search: "", page: 0 };
   const page = selector => document.querySelector(selector);
 
   // Inside another page this one can't save files. The PandexAI app introduces itself, lends its
@@ -652,9 +855,12 @@ if (typeof document !== "undefined") (() => {
       const wish = event.source === window.parent ? event.data?.pandexai : null;
       if (host?.bar && wish === "edit") { if (data.bare) openEditor(0); else { state.editing = true; render(); } }
       if (host?.bar && wish === "print") print();
+      if (data.pivot && wish === "pivot") showPivot(event.data.wish);
+      if (data.pivot && wish === "chosen") window.parent.postMessage({ pandexai: "chosen", chosen: chosenFilters() }, "*");
       if (host?.bar && wish === "save") window.parent.postMessage({ pandexai: "save", text: layoutText(data), logo: data.logo }, "*");
       if (wish !== "host") return;
       host = event.data;
+      if (!data.color && /^#[\da-f]{6}$/i.test(host.color)) data.color = host.color;
       if (host.theme) document.documentElement.dataset.theme = host.theme;
       for (const name of ["page", "surface", "ink", "ink-2", "grid", "axis", "border", "wash"])
         if (/^(oklch\([\d. ]+\)|#[\da-f]{6})$/i.test(host.look?.[name])) document.documentElement.style.setProperty(`--${name}`, host.look[name]);
@@ -680,7 +886,7 @@ if (typeof document !== "undefined") (() => {
 
   const SIGNS = {
     left: "M15 10H5M9 5.500 4.500 10 9 14.500", right: "M5 10h10M11 5.500 15.500 10 11 14.500", width: "M3.500 10h13M6.500 7l-3 3 3 3M13.500 7l3 3-3 3",
-    edit: "M12.500 4.250l3.250 3.250L7 16.250H3.750V13zM10.750 6 14 9.250", close: "M5.500 5.500l9 9M14.500 5.500l-9 9", plus: "M10 4.500v11M4.500 10h11",
+    edit: "M12.500 4.250l3.250 3.250L7 16.250H3.750V13zM10.750 6 14 9.250", close: "M5.500 5.500l9 9M14.500 5.500l-9 9", plus: "M10 4.500v11M4.500 10h11", less: "M4.500 10h11", info: "M10 2.750a7.250 7.250 0 1 0 0 14.500 7.250 7.250 0 0 0 0-14.500zM10 9v4.500M10 6.500v.1", open: "M8 5l5 5-5 5",
     save: "M10 3.500v9M6.500 9.250 10 12.750l3.500-3.500M4 16.250h12", table: "M3.250 4.250h13.500v11.500H3.250zM3.250 8h13.500M3.250 11.850h13.500M8 4.250v11.500", chart: "M4.250 16.250V10M10 16.250V4M15.750 16.250V7.500",
   };
   const sign = name => s("svg", { class: "sign", viewBox: "0 0 20 20", "aria-hidden": "true" }, s("path", { d: SIGNS[name] }));
@@ -890,13 +1096,13 @@ if (typeof document !== "undefined") (() => {
     let current = -1;
     const show = (i, clientX, clientY) => {
       current = i;
-      const period = view.periods[i], notes = period.complete ? [] : [{ value: "Not complete:", name: i === count - 1 ? `data until ${dateText(view.last, { day: "numeric", month: "short", year: "numeric" })}` : "the data starts later" }];
+      const period = view.periods[i], notes = period.complete || period.future ? [] : [{ value: "Not complete:", name: i === count - 1 ? `data until ${dateText(view.last, { day: "numeric", month: "short", year: "numeric" })}` : "the data starts later" }];
       cross.replaceChildren(...mark(i, { x, y, line: s("line", { class: "cross", x1: x(i), x2: x(i), y1: plotTop, y2: plotTop + plotHeight }) }));
       showTooltip(clientX, clientY, periodText(period.start, view.unit), [...tooltipRows(i), ...notes]);
     };
     const hide = () => { cross.replaceChildren(); mark(-1, { x, y }); hideTooltip(); };
     const zoom = i => {
-      if (!view.canZoom || i < 0) return;
+      if (!view.canZoom || i < 0 || view.periods[i].future) return;
       selection.range = [view.periods[i].start, nextPeriod(view.periods[i].start, view.unit) - 1];
       render();
     };
@@ -932,9 +1138,18 @@ if (typeof document !== "undefined") (() => {
   }
   const twoTimes = (view, visual) => view.before && !(visual.change && visual.against) ? [h("ul", { class: "legend" }, [["var(--accent)", visual.against ? measureLabel(data, visual.measures[0]) : "Current"], ["var(--rest)", headOf(otherName(visual))]].map(([background, name]) => h("li", {}, h("span", {}, h("i", { class: "key", style: { background } }), name))))] : [];
 
+  // What will probably come, and between which numbers it should be in 8 of 10 cases.
+  function forecastRows(view, visual, i) {
+    const { values, low, high } = view.forecast ?? { values: [] };
+    return values[i] === null || values[i] === undefined ? [] : [{ value: exact(roughly(values[i], high[i] - low[i]), visual.unit), name: "forecast" }, { value: `${exact(roughly(low[i], high[i] - low[i]), visual.unit)} to ${exact(roughly(high[i], high[i] - low[i]), visual.unit)}`, name: "in 8 of 10 cases" }];
+  }
+  // 12,483.71 would sound as if somebody knew.
+  const roughly = (value, width) => { const step = 10 ** Math.floor(Math.log10(width / 20 || Math.abs(value) / 1000 || 1)); return Number((Math.round(value / step) * step).toPrecision(12)); };
+
   function drawTime(view, visual, width, key) {
+    const ahead = view.forecast ?? { values: [], low: [], high: [], from: null };
     const single = view.series.length === 1 && view.series[0].name === null, isColumns = visual.type === "columns", before = view.before ?? [];
-    const values = [...view.series.flatMap(line => line.values), ...before, visual.goal].filter(v => v !== null && v !== undefined), count = view.periods.length;
+    const values = [...view.series.flatMap(line => line.values), ...before, ...ahead.low, ...ahead.high, visual.goal].filter(v => v !== null && v !== undefined), count = view.periods.length;
     const fromZero = isColumns || view.isChange || isAdditive(visual.measures[0]) || visual.measures[0].kind === "different";
     const lowest = Math.min(...values), highest = Math.max(...values);
     const ticks = niceTicks(fromZero ? Math.min(0, lowest) : lowest, fromZero ? Math.max(0, highest) : highest);
@@ -945,18 +1160,26 @@ if (typeof document !== "undefined") (() => {
     const frame = timeFrame(view, visual, width, key, ticks, {
       isColumns, room: endText && lastIndex === count - 1 ? textWidth(endText, 12, 600) : 0,
       tooltipRows: i => {
-        const rows = view.series.map(l => ({ color: single ? null : color(l.slot), value: exact(l.values[i], visual.unit), name: l.name, order: l.values[i] ?? -Infinity }));
+        const guess = forecastRows(view, visual, i);
+        if (view.periods[i].future) return guess;
+        const rows = view.series.map(l => ({ color: single ? null : color(l.slot), value: exact(l.values[i], visual.unit), name: guess.length ? "until now" : l.name, order: l.values[i] ?? -Infinity }));
         if (!single) rows.sort((a, b) => b.order - a.order);
         const now = view.series[0].values[i], old = before[i];
         if (old !== null && old !== undefined) rows.push({ value: exact(old, visual.unit), name: `${otherName(visual)}${now !== null && old ? `, ${changeText(now, old, visual.unit)}` : ""}` });
-        return rows;
+        return [...rows, ...guess];
       },
       mark: (i, { x, y, line }) => {
         columns.forEach((column, k) => { column.style.filter = k === i ? "brightness(1.12)" : ""; });
-        return i < 0 || isColumns ? [] : [line, ...view.series.filter(l => l.values[i] !== null).map(l => s("circle", { class: "dot", r: 5, cx: x(i), cy: y(l.values[i]), fill: single ? "var(--accent)" : color(l.slot) }))];
+        const guessed = ahead.values[i] ?? null;
+        return i < 0 || isColumns ? [] : [line, guessed === null ? null : s("circle", { class: "dot", r: 5, cx: x(i), cy: y(guessed), fill: "var(--accent)" }), ...view.series.filter(l => l.values[i] !== null).map(l => s("circle", { class: "dot", r: 5, cx: x(i), cy: y(l.values[i]), fill: single ? "var(--accent)" : color(l.slot) }))];
       },
     });
-    const { chart, x, y, left, plotWidth, band } = frame;
+    const { chart, x, y, left, plotWidth, band } = frame, coming = ahead.values.map((v, i) => v === null ? -1 : i).filter(i => i >= 0);
+    if (coming.length && !isColumns) {
+      // The range opens where the past ends, so that it doesn't look like a new line.
+      const start = ahead.from === null ? [] : [[x(ahead.from), y(ahead.last)]];
+      chart.append(s("path", { class: "range", d: `M${[...start, ...coming.map(i => [x(i), y(ahead.high[i])]), ...[...coming].reverse().map(i => [x(i), y(ahead.low[i])])].join("L")}Z` }), s("path", { class: "line ahead", d: `M${[...start, ...coming.map(i => [x(i), y(ahead.values[i])])].join("L")}` }));
+    }
     // Consecutive points form a stretch; a period without data, or one that isn't over yet, ends it.
     const stretch = (line, keep) => {
       const paths = [];
@@ -977,6 +1200,10 @@ if (typeof document !== "undefined") (() => {
         columns[i] = column;
         chart.append(column);
       });
+      for (const i of coming) {
+        const wide = view.periods[i].future ? thickness : thickness * 0.5, ground = y(Math.max(bottom, Math.min(0, top)));
+        chart.append(s("path", { class: "column ahead", d: columnPath(x(i), ground, y(ahead.values[i]), wide) }), s("path", { class: "whisker", d: `M${x(i)},${y(ahead.low[i])}V${y(ahead.high[i])}M${x(i) - 4},${y(ahead.low[i])}h8M${x(i) - 4},${y(ahead.high[i])}h8` }));
+      }
       before.forEach((value, i) => { if (value !== null) chart.append(s("line", { class: "earlier", x1: x(i) - thickness / 2 - 2, x2: x(i) + thickness / 2 + 2, y1: y(value), y2: y(value) })); });
     } else {
       for (const points of stretch(before, () => true)) chart.append(s("path", { class: "line", stroke: "var(--rest)", d: `M${points.join("L")}` }));
@@ -1172,11 +1399,11 @@ if (typeof document !== "undefined") (() => {
 
   function drawScatter(view, visual, width, key) {
     const names = visual.measures.map(m => measureLabel(data, m)), xs = view.points.map(p => p.x), ys = view.points.map(p => p.y), ticksOf = values => niceTicks(Math.min(...values) > 0 && Math.min(...values) < Math.max(...values) * 0.35 ? 0 : Math.min(...values), Math.max(...values));
-    const across = ticksOf(xs), up = ticksOf(ys), left = Math.max(...up.map(t => textWidth(format(t, visual.unit, true)))) + 10, plotTop = 24, plotHeight = 230, height = plotTop + plotHeight + 42, plotWidth = width - left - 14;
+    const across = ticksOf(xs), up = ticksOf(ys), left = Math.max(...up.map(t => textWidth(format(t, unitOf(visual, 1), true)))) + 10, plotTop = 24, plotHeight = 230, height = plotTop + plotHeight + 42, plotWidth = width - left - 14;
     const x = value => left + (value - across[0]) / (across[across.length - 1] - across[0]) * plotWidth, y = value => plotTop + (up[up.length - 1] - value) / (up[up.length - 1] - up[0]) * plotHeight, taken = [];
-    const grid = [up.map(t => [s("line", { class: t === 0 ? "axis" : "grid", x1: left, x2: left + plotWidth, y1: y(t), y2: y(t) }), s("text", { class: "number", x: left - 8, y: y(t), "text-anchor": "end", "dominant-baseline": "central" }, format(t, visual.unit, true))]), across.map(t => s("text", { class: "number", x: x(t), y: plotTop + plotHeight + 18, "text-anchor": "middle" }, format(t, visual.unit, true)))];
+    const grid = [up.map(t => [s("line", { class: t === 0 ? "axis" : "grid", x1: left, x2: left + plotWidth, y1: y(t), y2: y(t) }), s("text", { class: "number", x: left - 8, y: y(t), "text-anchor": "end", "dominant-baseline": "central" }, format(t, unitOf(visual, 1), true))]), across.map(t => s("text", { class: "number", x: x(t), y: plotTop + plotHeight + 18, "text-anchor": "middle" }, format(t, unitOf(visual), true)))];
     const dots = [...view.points].reverse().map(p => {
-      const group = s("g", { ...pickable(`${key}/${p.code}`, `${p.name}: ${exact(p.x, visual.unit)}, ${exact(p.y, visual.unit)}`, isPicked(view.dim, p.code), () => togglePick(view.dim, p.code)), ...tooltipEvents(p.name, () => [{ value: exact(p.x, visual.unit), name: names[0] }, { value: exact(p.y, visual.unit), name: names[1] }]) }, s("circle", { class: "hit", cx: x(p.x), cy: y(p.y), r: 12, fill: "transparent" }), s("circle", { class: "dot mark", cx: x(p.x), cy: y(p.y), r: 5.5, fill: "var(--accent)" }));
+      const group = s("g", { ...pickable(`${key}/${p.code}`, `${p.name}: ${exact(p.x, unitOf(visual))}, ${exact(p.y, unitOf(visual, 1))}`, isPicked(view.dim, p.code), () => togglePick(view.dim, p.code)), ...tooltipEvents(p.name, () => [{ value: exact(p.x, unitOf(visual)), name: names[0] }, { value: exact(p.y, unitOf(visual, 1)), name: names[1] }]) }, s("circle", { class: "hit", cx: x(p.x), cy: y(p.y), r: 12, fill: "transparent" }), s("circle", { class: "dot mark", cx: x(p.x), cy: y(p.y), r: 5.5, fill: "var(--accent)" }));
       if (p.faded) group.classList.add("faded");
       return group;
     });
@@ -1199,6 +1426,110 @@ if (typeof document !== "undefined") (() => {
     const cell = (value, isSum) => h("td", { class: isSum ? "sum" : null }, value === null ? "" : exact(value, visual.unit)), name = row => view.unit ? periodText(row.code, view.unit) : h("button", { type: "button", "data-key": `${key}/${row.code}`, "aria-pressed": String(isPicked(view.dim, row.code)), onclick: () => togglePick(view.dim, row.code) }, row.name);
     return [h("div", { class: "scroll" }, h("table", { class: "matrix" }, h("thead", {}, h("tr", {}, h("th", {}), view.columns.map(c => h("th", { scope: "col" }, c.name)), h("th", { scope: "col", class: "sum" }, "All"))),
       h("tbody", {}, view.rows.map(row => h("tr", {}, h("th", { scope: "row" }, name(row)), row.values.map(value => cell(value, false)), cell(row.total, true))), h("tr", { class: "sum" }, h("th", { scope: "row" }, "All"), view.columns.map(c => cell(c.total, true)), cell(view.whole, true)))))];
+  }
+
+  // ---------------------------------------------------------------- pivot tables
+
+  const MOST_LINES = 1000, MOST_CELLS = 160, WEEKDAYS = [5, 6, 7, 8, 9, 10, 11]; // 1970-01-05 was a Monday
+  function groupName(visual, position, code) {
+    const d = visual.by[position], dim = data.dims[d.dim];
+    if (dim.type !== "date") return dim.values[code];
+    if (code === Infinity || code === null) return "(no date)";
+    if (!isCyclic(visual.by, d)) return periodText(code, d.unit);
+    return d.unit === "weekday" ? dateText(WEEKDAYS[code], { weekday: "long" }) : d.unit === "month" ? dateText(Date.UTC(2001, code, 1) / DAY, { month: "long" }) : d.unit === "quarter" ? `Q${code + 1}` : String(code);
+  }
+
+  // The heads above the columns, one line for each level. A group reaches over everything in it.
+  function pivotHeads(view, visual, shown) {
+    const levels = visual.across ?? 0, names = visual.measures.map(m => measureLabel(data, m)), several = names.length > 1 || !levels, lines = [];
+    for (let level = 1; level <= levels; level++) {
+      const line = [];
+      for (const column of shown) {
+        if (column.level < level - 1) continue;
+        const last = line.at(-1);
+        if (column.level === level - 1) line.push({ text: column.level ? "Total" : "All", down: levels - level + 1, wide: names.length, column, isSum: true });
+        else if (last?.under && last.under === JSON.stringify(column.path.slice(0, level))) last.wide += names.length;
+        else line.push({ text: groupName(visual, view.split + level - 1, column.path[level - 1]), under: JSON.stringify(column.path.slice(0, level)), wide: names.length, column: level === levels ? column : null });
+      }
+      lines.push(line);
+    }
+    if (several) lines.push(shown.flatMap(column => names.map((text, measure) => ({ text, wide: 1, column, measure, isSum: levels > 0 && column.level < levels }))));
+    return { lines, several };
+  }
+
+  function foldsOf(view, key) {
+    const folds = state.folds.get(key) ?? { open: view.rows.length <= 300, turned: new Set() };
+    state.folds.set(key, folds);
+    return folds;
+  }
+  const isOpen = (folds, row) => folds.open !== folds.turned.has(row.path.join("|"));
+
+  function drawPivot(view, visual, _width, key) {
+    const names = visual.measures.map(m => measureLabel(data, m)), sort = state.sorts.get(key), folds = foldsOf(view, key), all = [...view.columns, { id: 0, level: 0, path: [], isGroup: true }], shown = all.length * names.length > MOST_CELLS ? [...all.slice(0, Math.max(1, Math.floor(MOST_CELLS / names.length)) - 1), all.at(-1)] : all;
+    const { lines, several } = pivotHeads(view, visual, shown), unitAt = m => visual.part && isAdditive(visual.measures[m]) ? "%" : unitOf(visual, m), groups = view.rows.some(row => row.isGroup);
+    const sorted = (column, measure) => sort && sort.column === column.id && sort.measure === measure ? sort.direction : 0;
+    const turn = (column, measure) => { state.sorts.set(key, { column: column.id, measure, direction: sorted(column, measure) ? -sorted(column, measure) : -1 }); render(); };
+    const head = (cell, isLast) => {
+      const sorts = cell.column && (cell.measure !== undefined || !several) && (isLast || cell.down), measure = cell.measure ?? 0, direction = sorts ? sorted(cell.column, measure) : 0;
+      return h("th", { scope: "col", colspan: cell.wide > 1 ? cell.wide : null, rowspan: cell.down > 1 ? cell.down : null, class: [cell.isSum ? "sum" : "", cell.under && !isLast ? "over" : ""].join(" ").trim() || null, "aria-sort": direction ? direction > 0 ? "ascending" : "descending" : null },
+        sorts ? h("button", { type: "button", "data-key": `${key}/sort/${cell.column.id}/${measure}`, onclick: () => turn(cell.column, measure) }, cell.text + (direction ? direction > 0 ? " ↑" : " ↓" : "")) : cell.text);
+    };
+    const visible = [];
+    let closed = Infinity;
+    for (const row of view.rows) {
+      if (row.level > closed) continue;
+      closed = row.isGroup && !isOpen(folds, row) ? row.level : Infinity;
+      visible.push(row);
+    }
+    const corner = h("th", { scope: "col", rowspan: lines.length > 1 ? lines.length : null, class: "corner" }, h("span", {}, visual.by.slice(0, view.split).map(d => d.unit ?? data.dims[d.dim].label).map((text, i) => i ? inSentence(text) : text.charAt(0).toUpperCase() + text.slice(1)).join(", ")),
+      groups ? h("button", { type: "button", class: "icon", title: folds.open ? "Close all groups" : "Open all groups", "aria-label": folds.open ? "Close all groups" : "Open all groups", onclick: () => { state.folds.set(key, { open: !folds.open, turned: new Set() }); render(); } }, sign(folds.open ? "less" : "plus")) : null);
+    // Below each other, 1,262.30 and 727.95 are easier to compare than 1,262.3 and 727.95.
+    const digits = names.map((_name, m) => unitAt(m) !== "%" && [...visible.slice(0, 200), { id: 0 }].some(row => shown.some(c => !Number.isInteger(+((view.value(row.id, c.id, m) ?? 0).toFixed(4))))) ? 2 : 0);
+    const written = (value, m) => unitAt(m) === "%" || Math.abs(value) < 1 && digits[m] ? exact(value, unitAt(m)) : value.toLocaleString(undefined, { minimumFractionDigits: digits[m], maximumFractionDigits: digits[m] }) + (unitAt(m) ? `\u00a0${unitAt(m)}` : "");
+    // In the app a number opens the rows behind it.
+    const cell = (row, column, m) => {
+      const value = view.value(row.id, column.id, m), text = value === null ? "" : written(value, m);
+      const opens = data.pivot && value !== null;
+      return h("td", { class: column.level < (visual.across ?? 0) || !row.level ? "sum" : null, onclick: opens ? () => behind(view, visual, row, column, m) : null }, opens ? h("button", { type: "button", class: "cell" }, text) : text);
+    };
+    const line = row => h("tr", { class: row.isGroup ? "group" : null }, h("th", { scope: "row", style: { "--level": row.level - 1 } }, row.isGroup ? h("button", { type: "button", class: "fold", "data-key": `${key}/fold/${row.path.join("|")}`, "aria-expanded": String(isOpen(folds, row)), onclick: () => { const at = row.path.join("|"); folds.turned.has(at) ? folds.turned.delete(at) : folds.turned.add(at); render(); } }, sign("open"), groupName(visual, row.level - 1, row.path.at(-1))) : h("span", { class: groups ? "leaf" : null }, groupName(visual, row.level - 1, row.path.at(-1)))),
+      shown.flatMap(column => names.map((_name, m) => cell(row, column, m))));
+    view.cut = [Math.max(0, visible.length - MOST_LINES), all.length - shown.length];
+    return [h("div", { class: "scroll" }, h("table", { class: "pivot" }, h("thead", {}, lines.map((some, i) => h("tr", {}, i ? null : corner, some.map(c => head(c, i === lines.length - 1))))),
+      h("tbody", {}, visible.slice(0, MOST_LINES).map(line), h("tr", { class: "sum" }, h("th", { scope: "row" }, "All"), shown.flatMap(column => names.map((_name, m) => cell({ id: 0, level: 0, path: [] }, column, m)))))))];
+  }
+
+  // What the app needs to find the rows that a number of the pivot table stands for.
+  function behind(view, visual, row, column, m) {
+    const conditions = [...row.path.map((code, i) => [i, code]), ...column.path.map((code, i) => [view.split + i, code])].map(([position, code]) => {
+      const d = visual.by[position], dim = data.dims[d.dim];
+      return { column: dim.name, name: groupName(visual, position, code), ...(dim.type !== "date" ? { values: [code === dim.blank ? null : dim.values[code]] } : code === Infinity ? { values: [null] } : isCyclic(visual.by, d) ? { part: d.unit, is: code } : { from: code, to: nextPeriod(code, d.unit) - 1 }) };
+    });
+    window.parent.postMessage({ pandexai: "behind", conditions: [...conditions, ...chosenFilters()], measure: measureText(data, visual.measures[m]), label: measureLabel(data, visual.measures[m]), value: exact(view.value(row.id, column.id, m), visual.part && isAdditive(visual.measures[m]) ? "%" : unitOf(visual, m)) }, "*");
+  }
+  const chosenFilters = () => [...(selection.range ? [{ column: data.dims[data.date].name, from: selection.range[0], to: selection.range[1] }] : []), ...[...selection.picks].filter(([, codes]) => codes.size).map(([dim, codes]) => ({ column: data.dims[dim].name, values: [...codes].map(code => code === data.dims[dim].blank ? null : data.dims[dim].values[code]) }))];
+
+  // The app says what the pivot table should show, with the names of the columns. A formula without a name can
+  // only stay what it was.
+  const given = structuredClone(data.visuals[0]?.measures ?? []);
+  function showPivot(wish) {
+    const dimOf = f => { const dim = data.dims.findIndex(d => d.name === f.name); return dim < 0 ? null : { dim, ...(f.unit ? { unit: f.unit } : {}) }; };
+    const measureOf = v => {
+      if (v.own !== undefined) return structuredClone(given[v.own] ?? null);
+      if (v.figure) return structuredClone(data.figures?.find(f => f.figure === v.figure) ?? null);
+      if (v.kind === "rows") return { kind: "rows", ...(data.tables ? { table: Math.max(0, data.tables.findIndex(t => t.name === v.table)) } : {}) };
+      const isDim = v.kind === "different", at = (isDim ? data.dims : data.amounts).findIndex(c => c.name === v.name);
+      return at < 0 ? null : { kind: v.kind, [isDim ? "dim" : "amount"]: at, ...(data.tables ? { table: isDim ? data.dims[at].tables[0] : data.amounts[at].table } : {}) };
+    };
+    const by = [...wish.rows, ...wish.columns].map(dimOf), measures = wish.values.map(measureOf), filters = wish.filters.map(name => data.dims.findIndex(d => d.name === name));
+    if ([...by, ...measures].includes(null) || filters.includes(-1)) return window.parent.postMessage({ pandexai: "missing" }, "*");
+    data.visuals = [{ ...data.visuals[0], type: "pivot", title: null, measures, by, across: wish.columns.length, part: wish.part ?? null, order: wish.order ?? null, top: wish.top ?? null, unit: null }];
+    data.filters = filters;
+    for (const dim of [...selection.picks.keys()]) if (!filters.includes(dim)) selection.picks.delete(dim);
+    state.sorts.clear();
+    state.folds.clear();
+    render();
+    window.parent.postMessage({ pandexai: "shown", chosen: chosenFilters() }, "*");
   }
 
   // Countries and regions get darker the more there is, cities a bigger dot.
@@ -1226,13 +1557,22 @@ if (typeof document !== "undefined") (() => {
 
   // The numbers of any view as rows and columns, for "Show as table" and for the table visual.
   function gridOf(view, visual) {
-    const names = visual.measures.map(m => measureLabel(data, m)), unit = visual.unit;
+    const names = visual.measures.map(m => measureLabel(data, m)), unit = visual.unit, own = names.map((_name, i) => unitOf(visual, i));
     if (view.kind === "spread") return { head: ["From", "To", "Rows"], rows: view.bins.map(b => ({ name: exact(b.from), key: b.from, values: [b.to, b.count], units: [null, null] })) };
-    if (view.kind === "scatter") return { head: [data.dims[view.dim].label, ...names], dim: view.dim, rows: view.points.map(p => ({ name: p.name, code: p.code, faded: p.faded, values: [p.x, p.y] })) };
+    if (view.kind === "scatter") return { head: [data.dims[view.dim].label, ...names], dim: view.dim, rows: view.points.map(p => ({ name: p.name, code: p.code, faded: p.faded, values: [p.x, p.y], units: own })) };
     if (view.kind === "waterfall") return { head: [view.unit ? view.unit.charAt(0).toUpperCase() + view.unit.slice(1) : data.dims[view.dim].label, names[0], "So far"], rows: view.steps.map(p => ({ name: p.name ?? periodText(p.start, view.unit), key: p.start, code: p.code, values: [p.value, p.to] })), total: { name: "Total", values: [view.whole] }, dim: view.unit ? undefined : view.dim };
+    if (view.kind === "pivot") {
+      const columns = [...view.columns, { id: 0, path: [] }], nameOf = (path, from) => path.map((code, i) => groupName(visual, from + i, code)).join(" / "), all = { id: 0, path: [] };
+      const valuesOf = row => columns.flatMap(c => names.map((_n, m) => view.value(row.id, c.id, m)));
+      return { head: [nameOf([], 0), ...columns.flatMap(c => names.map(n => [nameOf(c.path, view.split) || (visual.across ? "All" : ""), names.length > 1 || !visual.across ? n : ""].filter(Boolean).join(", ")))], rows: view.rows.map(row => ({ name: nameOf(row.path, 0), values: valuesOf(row) })), total: { name: "All", values: valuesOf(all) } };
+    }
     if (view.kind === "matrix") return { head: ["", ...view.columns.map(c => c.name), "All"], rows: view.rows.map(r => ({ name: r.name ?? periodText(r.code, view.unit), key: view.unit ? r.code : undefined, code: view.unit ? null : r.code, values: [...r.values, r.total] })), total: { name: "All", values: [...view.columns.map(c => c.total), view.whole] }, dim: view.unit ? undefined : view.dim };
     if (view.kind === "time" && view.before) {
       return { head: [view.unit.charAt(0).toUpperCase() + view.unit.slice(1), names[0], headOf(otherName(visual))], rows: view.periods.map((p, i) => ({ name: periodText(p.start, view.unit) + (p.complete ? "" : " (not complete)"), key: p.start, values: [view.series[0].values[i], view.before[i]] })) };
+    }
+    if (view.kind === "time" && view.forecast) {
+      const { values, low, high } = view.forecast;
+      return { head: [view.unit.charAt(0).toUpperCase() + view.unit.slice(1), names[0], "Forecast", "Low", "High"], rows: view.periods.map((p, i) => ({ name: periodText(p.start, view.unit) + (p.complete || p.future ? "" : " (not complete)"), key: p.start, values: [view.series[0].values[i] ?? undefined, ...[values, low, high].map(some => some[i] ?? undefined)] })) };
     }
     if (view.kind === "time") {
       const heads = view.series.map(l => l.name ?? names[0]);
@@ -1248,7 +1588,7 @@ if (typeof document !== "undefined") (() => {
     if (view.kind === "heat") return { head: ["", ...view.columns], rows: view.rows.map((name, r) => ({ name, values: view.cells[r] })) };
     const isTime = view.unit !== null;
     if (view.columns) {
-      const units = view.columns.map(c => c.shows === "change" ? "%" : unit), heads = view.columns.map(c => c.shows === "before" ? "A year before" : c.shows === "change" && !visual.change ? "Change" : names[c.measure]);
+      const units = view.columns.map(c => c.shows === "change" ? "%" : own[c.measure]), heads = view.columns.map(c => c.shows === "before" ? "A year before" : c.shows === "change" && !visual.change ? "Change" : names[c.measure]);
       return {
         head: [isTime ? view.unit.charAt(0).toUpperCase() + view.unit.slice(1) : data.dims[view.dim].label, ...heads], changes: view.columns.map(c => c.shows === "change"), dim: isTime ? undefined : view.dim,
         rows: view.groups.map(g => ({ name: isTime ? periodText(g.code, view.unit) + (g.complete ? "" : " (not complete)") : g.name, key: g.code, code: isTime ? null : g.code, faded: g.faded, values: g.values, units })), total: view.totals ? { name: "All", values: view.totals, units } : null,
@@ -1256,8 +1596,8 @@ if (typeof document !== "undefined") (() => {
     }
     return {
       head: [isTime ? view.unit.charAt(0).toUpperCase() + view.unit.slice(1) : data.dims[view.dim].label, ...names], dim: isTime ? undefined : view.dim, hidden: view.hidden,
-      rows: view.groups.map(g => ({ name: isTime ? periodText(g.code, view.unit) : g.name, key: g.code, code: isTime ? null : g.code, faded: g.faded, values: g.values })),
-      total: { name: "All", values: view.totals },
+      rows: view.groups.map(g => ({ name: isTime ? periodText(g.code, view.unit) : g.name, key: g.code, code: isTime ? null : g.code, faded: g.faded, values: g.values, units: own })),
+      total: { name: "All", values: view.totals, units: own },
     };
   }
 
@@ -1290,14 +1630,15 @@ if (typeof document !== "undefined") (() => {
     if (view.kind === "share") return !view.whole;
     if (view.kind === "heat" || view.kind === "matrix") return !view.rows.length;
     if (view.kind === "scatter") return !view.points.length;
+    if (view.kind === "pivot") return !view.count;
     if (view.kind === "spread") return !view.bins.length;
     if (view.kind === "waterfall") return !view.steps.length;
     return !view.groups.length;
   }
 
-  const DRAWN_BY = { time: drawTime, groups: drawGroups, stacked: drawGroups, share: drawShare, map: drawMap, heat: drawHeat, matrix: drawMatrix, scatter: drawScatter, spread: drawSpread, waterfall: drawWaterfall };
-  function drawVisual(visual, key, width) {
-    const view = viewOf(data, visual, selection), asTable = visual.type === "table" || state.tables.has(key);
+  const DRAWN_BY = { time: drawTime, groups: drawGroups, stacked: drawGroups, share: drawShare, map: drawMap, heat: drawHeat, matrix: drawMatrix, scatter: drawScatter, spread: drawSpread, waterfall: drawWaterfall, pivot: drawPivot };
+  function drawVisual(chosen, key, width) {
+    const visual = withUnit(chosen), view = viewOf(data, visual, selection, chosen.type === "pivot" ? state.sorts.get(key) : null), asTable = visual.type === "table" || state.tables.has(key);
     if (visual.type === "text") return { view, content: [h("p", { class: "words" }, visual.words)] };
     if (isEmpty(view)) return { view, content: [h("p", { class: "empty" }, "No data for this selection.")] };
     const special = view.kind === "time" ? visual.by.length === 2 && visual.type !== "line" ? drawStackedTime : null : { donut: drawDonut, treemap: drawTreemap, funnel: drawFunnel, columns: drawColumnGroups }[visual.type];
@@ -1309,9 +1650,9 @@ if (typeof document !== "undefined") (() => {
     return `${dateText(from, { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) })} to ${dateText(to, { day: "numeric", month: "short", year: "numeric" })}`;
   }
 
-  function drawCard(visual, width) {
-    const view = viewOf(data, visual, selection), change = view.change, goal = visual.goal ?? null;
-    const parts = [h("p", { class: "label" }, titleOf(data, visual)), h("p", { class: "value", title: exact(view.value, visual.unit) }, format(view.value, visual.unit, true))];
+  function drawCard(chosen, width) {
+    const visual = withUnit(chosen), view = viewOf(data, visual, selection), change = view.change, goal = visual.goal ?? null;
+    const parts = [h("p", { class: "label", title: meaningsOf(visual).map(([name, meaning]) => `${name}: ${meaning}`).join("\n") || null }, titleOf(data, visual)), h("p", { class: "value", title: exact(view.value, visual.unit) }, format(view.value, visual.unit, true))];
     if (goal) {
       const reached = view.value === null ? 0 : view.value / goal, box = h("div", { class: "progress" }, h("i", { style: { width: `${Math.min(100, Math.max(0, reached * 100))}%` } }));
       parts.push(box, h("p", { class: "change" }, h("b", {}, percent(reached * 100)), ` of the goal of ${format(goal, visual.unit, true)}`));
@@ -1400,7 +1741,7 @@ if (typeof document !== "undefined") (() => {
 
   function usualSize(visual) {
     const isTime = visual.by[0]?.unit !== undefined, wide = isTime ? "wide" : "half";
-    return { line: "wide", area: "wide", columns: wide, waterfall: wide, share: isTime ? "wide" : "narrow", stacked: "half", heatmap: "half", matrix: "wide", table: "wide", donut: "half", treemap: "half", funnel: "half", map: "wide", scatter: "half", spread: "half", text: "full" }[visual.type] ?? "narrow";
+    return { line: "wide", area: "wide", columns: wide, waterfall: wide, share: isTime ? "wide" : "narrow", stacked: "half", heatmap: "half", matrix: "wide", table: "wide", donut: "half", treemap: "half", funnel: "half", map: "wide", scatter: "half", spread: "half", pivot: "full", text: "full" }[visual.type] ?? "narrow";
   }
   const onPage = visual => (visual.page ?? 0) === state.page;
   const SIZES = ["narrow", "half", "wide", "full"], SPANS = { narrow: 4, half: 6, wide: 8, full: 12 };
@@ -1417,8 +1758,11 @@ if (typeof document !== "undefined") (() => {
       }
       row = [];
     };
-    visuals.forEach((_visual, i) => {
-      if (row.reduce((sum, k) => sum + spans[k], 0) + spans[i] > 12) fill();
+    visuals.forEach((visual, i) => {
+      const free = 12 - row.reduce((sum, k) => sum + spans[k], 0);
+      // Beside tiles that somebody gave a size, a smaller one fills the gap that would stay open otherwise.
+      if (spans[i] > free && spans[i] <= 6 && free >= 4 && !visual.size && row.every(k => visuals[k].size)) spans[i] = free;
+      if (spans[i] > free) fill();
       row.push(i);
     });
     fill();
@@ -1468,10 +1812,24 @@ if (typeof document !== "undefined") (() => {
   }
 
   // What a chart shows, as a file for Excel. Numbers are written the way every program reads them.
-  function saveNumbers(visual) {
-    const view = viewOf(data, visual, selection), grid = gridOf(view, visual), cell = value => { const text = value === null || value === undefined ? "" : String(value); return /[",;\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text; };
+  function saveNumbers(chosen) {
+    const visual = withUnit(chosen), view = viewOf(data, visual, selection), grid = gridOf(view, visual), cell = value => { const text = value === null || value === undefined ? "" : String(value); return /[",;\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text; };
     const lines = [grid.head, ...[...grid.rows, ...(grid.total ? [grid.total] : [])].map(row => [row.name, ...row.values])];
     download(`${titleOf(data, visual, view.unit).replace(/[\\/:*?"<>|]+/g, " ").trim()}.csv`, `\ufeff${lines.map(line => line.map(cell).join(",")).join("\r\n")}\r\n`, "text/csv");
+  }
+
+  // What the columns and key figures of a chart mean, if somebody has written it down.
+  function meaningsOf(visual) {
+    const found = new Map();
+    const look = m => {
+      if (m.figure && m.note) return found.set(m.figure, m.note);
+      if (PARTS_OF[m.kind]) return PARTS_OF[m.kind].forEach(part => look(m[part]));
+      const column = m.kind === "different" ? data.dims[m.dim] : data.amounts[m.amount];
+      if (column?.meaning) found.set(column.label, column.meaning);
+    };
+    [...visual.measures, ...(visual.against ? [visual.against] : [])].forEach(look);
+    for (const d of visual.by) if (data.dims[d.dim].meaning) found.set(data.dims[d.dim].label, data.dims[d.dim].meaning);
+    return [...found];
   }
 
   // The pages of a dashboard, like the sheets of a workbook.
@@ -1496,13 +1854,14 @@ if (typeof document !== "undefined") (() => {
       if (visual.type === "card") {
         cards.push([visual, h("div", { class: "tile card", ...dragging(index) }, state.editing ? tools : null, h("div", { class: "body" }))]);
       } else {
-        const asTable = state.tables.has(key), isText = visual.type === "text";
+        const asTable = state.tables.has(key), isText = visual.type === "text", meanings = meaningsOf(visual), told = state.told.has(key);
+        if (meanings.length && !data.everything) tools.append(h("button", { type: "button", class: "icon", "data-key": `${key}/meaning`, title: "What this is", "aria-label": `What this is: ${titleOf(data, visual)}`, "aria-expanded": String(told), onclick: () => { told ? state.told.delete(key) : state.told.add(key); render(); } }, sign("info")));
         if (!isText) tools.append(h("button", { type: "button", class: "icon", "data-key": `${key}/save`, title: "Save these numbers for Excel", "aria-label": `Save these numbers for Excel: ${titleOf(data, visual)}`, onclick: () => saveNumbers(visual) }, sign("save")));
-        if (visual.type !== "table" && visual.type !== "matrix" && !isText) tools.append(h("button", {
+        if (!["table", "matrix", "pivot"].includes(visual.type) && !isText) tools.append(h("button", {
           type: "button", class: "icon", "data-key": `${key}/table`, title: asTable ? "Show as chart" : "Show as table", "aria-label": `${asTable ? "Show as chart" : "Show as table"}: ${titleOf(data, visual)}`,
           onclick: () => { asTable ? state.tables.delete(key) : state.tables.add(key); render(); },
         }, sign(asTable ? "chart" : "table")));
-        const tile = h("figure", { class: isText ? "tile text" : "tile", ...dragging(index) }, h("div", { class: "head" }, h("div", {}, h("h2", {}), h("p", { class: "note" })), tools), h("div", { class: "body" }));
+        const tile = h("figure", { class: isText ? "tile text" : "tile", ...dragging(index) }, h("div", { class: "head" }, h("div", {}, h("h2", {}), h("p", { class: "note" })), tools), told ? h("dl", { class: "meanings" }, meanings.map(([name, meaning]) => h("div", {}, h("dt", {}, name), h("dd", {}, meaning)))) : null, h("div", { class: "body" }));
         charts.push([visual, tile, key]);
       }
       if (state.editing) tools.append(...editTools(visual, index).filter(Boolean));
@@ -1529,14 +1888,35 @@ if (typeof document !== "undefined") (() => {
       }
       if (view.ranges) notes.push(`${rangeText(view.ranges.now)}${visual.type === "table" ? "" : ", the marks show the same days a year before"}`);
       if (view.lost?.length) notes.push(`not found on the map: ${view.lost.slice(0, 5).join(", ")}${view.lost.length > 5 ? ` and ${view.lost.length - 5} more` : ""}`);
-      if (view.other) notes.push(`${view.other.count} more not shown${isAdditive(visual.measures[0]) ? `, ${format(view.other.value, visual.unit, true)} together` : ""}`);
+      if (visual.ahead && view.kind === "time") notes.push(view.forecast ? `the band shows where it should be in 8 of 10 cases${view.forecast.season ? "" : visual.by[0] && SEASON[view.unit] > 1 ? `, no usual course of a ${view.unit === "day" ? "week" : "year"} was found` : ""}` : "there are too few finished periods for a forecast");
+      if (view.kind === "pivot") {
+        if (view.hidden) notes.push(`${view.hidden} ${view.hidden === 1 ? "group isn't" : "groups aren't"} listed, the totals hold ${view.hidden === 1 ? "it" : "them"} too`);
+        if (view.cut?.[0]) notes.push(`${view.cut[0].toLocaleString()} more lines aren't shown, choose something with fewer values or a filter`);
+        if (view.cut?.[1]) notes.push(`${view.cut[1].toLocaleString()} more columns aren't shown`);
+        view.hidden = 0;
+      }
+      if (view.other) notes.push(`${view.other.count} more not shown${isAdditive(visual.measures[0]) ? `, ${format(view.other.value, unitOf(visual), true)} together` : ""}`);
       if (view.hidden) notes.push(`${view.hidden} more not shown`);
-      if (view.kind === "time" && view.canZoom && !state.editing) notes.push(`click a ${view.unit} to zoom in`);
+      if (view.kind === "time" && view.canZoom && !state.editing && !data.everything) notes.push(`click a ${view.unit} to zoom in`);
       tile.querySelector(".note").textContent = notes.join(", ");
     }
   }
 
+  // On paper all pages of a dashboard stand below each other.
+  function renderEverything() {
+    renderHeader();
+    const holder = h("div", { class: "everything" });
+    page(".visuals").after(holder);
+    (data.pages?.length ? data.pages : [null]).forEach((name, i) => {
+      state.page = i;
+      renderVisuals();
+      holder.append(h("section", {}, name ? h("h2", { class: "part-name" }, name) : null, h("div", { class: "cards" }, [...page(".cards").children]), h("div", { class: "visuals" }, [...page(".visuals").children])));
+    });
+    for (const gone of [".pages", ".filters", ".cards", ".visuals", "footer"]) page(gone).remove();
+  }
+
   function render() {
+    if (data.everything) return page(".everything") ? undefined : renderEverything();
     const key = document.activeElement?.dataset?.key;
     hideTooltip();
     document.body.classList.toggle("editing", state.editing);
@@ -1544,6 +1924,7 @@ if (typeof document !== "undefined") (() => {
     renderPages();
     renderFilters();
     renderVisuals();
+    if (host) window.parent.postMessage({ pandexai: "titles", titles: data.visuals.filter(v => v.type !== "text").map(v => titleOf(data, v)) }, "*");
     if (key) document.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
   }
 
@@ -1655,7 +2036,7 @@ if (typeof document !== "undefined") (() => {
     card: "Key figure", line: "Line", area: "Areas on top of each other", columns: "Columns", bars: "Bars", stacked: "Stacked bars", share: "Share of the whole", donut: "Donut", treemap: "Treemap", funnel: "Funnel", waterfall: "Waterfall",
     map: "Map", heatmap: "Heatmap", matrix: "Matrix with totals", table: "Table",
   };
-  const FAMILIES = [["chart", "A number, chart or table"], ["scatter", "Two numbers against each other"], ["spread", "How the values of a column are spread"], ["text", "A note"]];
+  const FAMILIES = [["chart", "A number, chart or table"], ["pivot", "A pivot table"], ["scatter", "Two numbers against each other"], ["spread", "How the values of a column are spread"], ["text", "A note"]];
   const OVER_TIME = [["", "As it is"], ["all", "Added up"], ["year", "Added up within each year"], ["smooth", "The average of the last 3"], ["change", "Its growth"]];
 
   function openEditor(index, kind = "chart") {
@@ -1669,19 +2050,21 @@ if (typeof document !== "undefined") (() => {
     function measureFields(measure, change) {
       const columns = measure.kind === "different" ? data.dims.map((d, i) => [i, d.label, d.of]) : data.amounts.map((a, i) => [i, a.label, tableName(a.table)]);
       const make = (kindOf, column) => inTable(kindOf === "rows" ? { kind: kindOf } : kindOf === "different" ? { kind: kindOf, dim: column } : { kind: kindOf, amount: column });
-      const possible = KINDS.filter(([k]) => k === "rows" || (k === "different" ? data.dims.length : data.amounts.length));
+      const figures = data.figures ?? [], known = figures.findIndex(f => f.figure === measure.figure), chosen = measure.figure ? `figure/${known}` : measure.kind;
+      const possible = [...KINDS.filter(([k]) => k === "rows" || (k === "different" ? data.dims.length : data.amounts.length)).map(entry => [...entry, "Calculated from a column"]), ...figures.map((f, i) => [`figure/${i}`, f.figure, "Your key figures"]), ...(measure.figure && known < 0 ? [[chosen, measure.figure, "Your key figures"]] : [])];
       return h("div", { class: "pair" },
-        h("select", { "aria-label": "What to calculate", onchange: event => { const k = event.target.value, sameList = (k === "different") === (measure.kind === "different") && measure.kind !== "rows"; change(make(k, sameList ? measure.dim ?? measure.amount : 0)); } }, options(possible, measure.kind)),
-        measure.kind === "rows" ? data.tables?.length > 1 ? h("select", { "aria-label": "Of which table", onchange: event => change({ kind: "rows", table: Number(event.target.value) }) }, options(data.tables.map((t, i) => [i, t.label]), measure.table ?? 0)) : null : h("select", { "aria-label": "Column", onchange: event => change(make(measure.kind, Number(event.target.value))) }, options(columns, measure.dim ?? measure.amount)));
+        h("select", { "aria-label": "What to calculate", onchange: event => { const k = event.target.value; if (k.startsWith("figure/")) return change(structuredClone(figures[Number(k.slice(7))])); if (measure.figure) return change(make(k, 0)); const sameList = (k === "different") === (measure.kind === "different") && measure.kind !== "rows"; change(make(k, sameList ? measure.dim ?? measure.amount : 0)); } }, options(possible, chosen)),
+        measure.figure ? null : measure.kind === "rows" ? data.tables?.length > 1 ? h("select", { "aria-label": "Of which table", onchange: event => change({ kind: "rows", table: Number(event.target.value) }) }, options(data.tables.map((t, i) => [i, t.label]), measure.table ?? 0)) : null : h("select", { "aria-label": "Column", onchange: event => change(make(measure.kind, Number(event.target.value))) }, options(columns, measure.dim ?? measure.amount)));
     }
 
-    const familyOf = () => ["scatter", "spread", "text"].includes(draft.type) ? draft.type : "chart";
+    const familyOf = () => ["scatter", "spread", "text", "pivot"].includes(draft.type) ? draft.type : "chart";
     function choose(family) {
-      const plain = { versus: null, against: null, run: null, change: false, smooth: null, goal: null, top: null };
+      const plain = { versus: null, against: null, run: null, change: false, smooth: null, goal: null, top: null, ahead: null, across: 0, part: null, order: null };
       if (family === "text") Object.assign(draft, plain, { type: "text", words: draft.words ?? "", measures: [], by: [], unit: null });
       else if (family === "spread") Object.assign(draft, plain, { type: "spread", measures: [inTable({ kind: "total", amount: 0 })], by: [], unit: null });
+      else if (family === "pivot") { const other = data.date !== null ? { dim: data.date, unit: "year" } : data.dims.map((d, i) => ({ dim: i, d })).filter(({ dim, d }) => d.type === "category" && d.values.length > 1 && dim !== category).map(({ dim }) => ({ dim }))[0]; Object.assign(draft, plain, { type: "pivot", measures: [usual], by: [...(category >= 0 ? [{ dim: category }] : []), ...(other ? [other] : [])], across: other ? 1 : 0, unit: null }); }
       else if (family === "scatter") Object.assign(draft, plain, { type: "scatter", measures: [0, Math.min(1, data.amounts.length - 1)].map(amount => inTable({ kind: data.amounts[amount].usual, amount })), by: [{ dim: category }] });
-      else Object.assign(draft, { type: null, measures: [usual], by: firstBy });
+      else Object.assign(draft, plain, { type: null, measures: [usual], by: firstBy });
       draw();
     }
 
@@ -1689,14 +2072,15 @@ if (typeof document !== "undefined") (() => {
     const fits = dim => !data.tables || tablesIn(draft).every(t => data.dims[dim].tables.includes(t));
 
     function draw() {
-      if (data.tables) draft.by = draft.by.filter(d => fits(d.dim));
+      if (data.tables) { const split = draft.by.length - (draft.across ?? 0); draft.across = draft.type === "pivot" ? draft.by.slice(split).filter(d => fits(d.dim)).length : 0; draft.by = draft.by.filter(d => fits(d.dim)); }
       const family = familyOf(), field = (label, ...content) => h("div", { class: "field" }, h("span", {}, label), content), ready = family !== "text" || draft.words.trim();
-      const possible = FAMILIES.filter(([name]) => name === "chart" || name === "text" || data.amounts.length && (name === "spread" ? !data.counts : category >= 0));
+      const possible = FAMILIES.filter(([name]) => ["chart", "text", "pivot"].includes(name) || data.amounts.length && (name === "spread" ? !data.counts : category >= 0));
       const start = [h("h2", {}, isNew ? "Add a visual" : "Edit this visual"), kind === "card" && isNew ? null : draft.type === "card" ? null : field("What kind", h("select", { "aria-label": "What kind", onchange: event => choose(event.target.value) }, options(possible, family)))];
       const pages = data.pages?.length > 1 ? field("On the page", h("select", { "aria-label": "On the page", onchange: event => { draft.page = Number(event.target.value); } }, options(data.pages.map((name, i) => [i, name]), draft.page ?? 0))) : null;
       const title = placeholder => field("Title", h("input", { type: "text", value: draft.title, placeholder, onchange: event => { draft.title = event.target.value.trim() || null; draw(); } }));
       const ends = h("div", { class: "ends" }, h("button", { type: "button", class: "button main", disabled: !ready, onclick: () => { isNew ? data.visuals.push(draft) : data.visuals.splice(index, 1, draft); close(); render(); if (data.bare) window.parent.postMessage({ pandexai: "chart", text: visualText(data, { ...draft, size: null }) }, "*"); } }, isNew ? "Add" : "Apply"), h("button", { type: "button", class: "button", onclick: close }, "Cancel"));
       if (family === "chart") return drawChartForm(start, field, [pages, ends]);
+      if (family === "pivot") return drawPivotForm(start, field, title, [pages, ends]);
 
       const redraw = action => value => { action(value); draw(); }, categories = data.dims.map((d, i) => [d, i]).filter(([d, i]) => d.type === "category" && d.values.length > 1 && fits(i)).map(([d, i]) => [i, d.label, d.of]);
       const fields = family === "text" ? [field("The note", h("textarea", { rows: 5, maxlength: 600, "aria-label": "The note", oninput: event => { draft.words = event.target.value; ends.firstChild.disabled = !draft.words.trim(); body.firstChild.textContent = draft.words; } }, draft.words))]
@@ -1708,23 +2092,46 @@ if (typeof document !== "undefined") (() => {
       body.replaceChildren(...drawVisual(draft, "preview", body.clientWidth).content);
     }
 
+    const byValue = d => d ? `${d.dim}/${d.unit || ""}` : "";
+    const byOf = value => { const [dim, unit] = value.split("/"); return value ? { dim: Number(dim), ...(unit ? { unit } : {}) } : null; };
+    const removal = (label, action) => h("button", { type: "button", class: "icon", "aria-label": label, onclick: action }, sign("close"));
+
+    function drawPivotForm(start, field, title, last) {
+      const redraw = action => value => { action(value); draw(); }, split = draft.by.length - draft.across, times = [...UNITS.slice(UNITS.indexOf(data.step)), "weekday"];
+      const choices = data.dims.map((d, i) => [d, i]).filter(([, i]) => fits(i)).flatMap(([d, i]) => d.type === "date" ? times.filter(unit => unit !== "weekday" || data.step === "day").map(unit => [`${i}/${unit}`, `${d.label}: ${unit}`, d.of]) : d.values.length > 1 ? [[`${i}/`, d.label, d.of]] : []);
+      const side = (from, to, isColumn) => [...draft.by.slice(from, to).map((d, i) => h("div", { class: "pair" }, h("select", { "aria-label": isColumn ? "Next to each other" : "Below each other", onchange: event => { draft.by[from + i] = byOf(event.target.value); draw(); } }, options(choices.filter(([value]) => value === byValue(d) || !draft.by.some(o => byValue(o) === value)), byValue(d))), removal("Remove it", () => { draft.by.splice(from + i, 1); draft.across -= isColumn ? 1 : 0; draw(); }))),
+        to - from < (isColumn ? 3 : 4) && choices.length > draft.by.length ? h("button", { type: "button", class: "button", onclick: () => { draft.by.splice(to, 0, byOf(choices.find(([value]) => !draft.by.some(o => byValue(o) === value))[0])); draft.across += isColumn ? 1 : 0; draw(); } }, sign("plus"), " Add one") : null];
+      const adds = draft.measures.some(isAdditive);
+      if (!adds) draft.part = null;
+      const body = h("div", { class: "body" });
+      dialog.replaceChildren(h("form", { class: "form", method: "dialog", onsubmit: event => event.preventDefault() }, h("div", { class: "fields" }, start,
+        field("Below each other", side(0, split, false)), field("Next to each other", side(split, draft.by.length, true)),
+        field("Numbers", draft.measures.map((m, i) => h("div", { class: "pair" }, measureFields(m, redraw(value => { draft.measures[i] = value; })), draft.measures.length > 1 ? removal("Remove this number", redraw(() => draft.measures.splice(i, 1))) : null)), draft.measures.length < 8 ? h("button", { type: "button", class: "button", onclick: redraw(() => draft.measures.push(inTable({ kind: "rows" }))) }, sign("plus"), " Add a number") : null),
+        adds ? field("Shown as", h("select", { "aria-label": "Shown as", onchange: event => { draft.part = event.target.value || null; draw(); } }, options([["", "What they are"], ["all", "Share of everything"], ["row", "Share of the line"], ["column", "Share of the column"]], draft.part ?? ""))) : null,
+        field("Order", h("select", { "aria-label": "Order", onchange: event => { draft.order = event.target.value || null; draw(); } }, options([["", "By name"], ["high", "Highest first"], ["low", "Lowest first"]], draft.order ?? ""))),
+        field("How many at most", h("input", { type: "number", min: 1, max: 500, placeholder: "All", value: draft.top, onchange: event => { draft.top = Math.max(1, Math.round(Number(event.target.value))) || null; draw(); } })),
+        title(titleOf(data, { ...draft, title: null })), last), h("div", { class: "preview" }, h("div", { class: "tile" }, h("div", { class: "head" }, h("h2", {}, titleOf(data, draft))), body))));
+      body.replaceChildren(...drawVisual(draft, "preview", body.clientWidth).content);
+    }
+
     function drawChartForm(start, field, last) {
       const dims = data.dims.map((d, i) => [d, i]).filter(([, i]) => fits(i)), text = event => event.target.value.trim() || null;
       const types = possibleTypes(data, draft.measures, draft.by);
       if (!types.includes(draft.type)) draft.type = types[0];
       if (draft.type !== "table") draft.measures.length = 1;
       // "a", "a - b", "a / c" and "(a - b) / c" can be put together here. Longer formulas are written in the layout.
-      const only = draft.measures[0], above = only.kind === "ratio" ? only.top : only, below = only.kind === "ratio" ? only.bottom : null, isPair = ["plus", "minus", "times"].includes(above.kind), main = isPair ? above.a : above, second = isPair ? above.b : null;
-      const isLong = [main, second, below].some(m => m && (PARTS_OF[m.kind] || m.kind === "number"));
+      const only = draft.measures[0], isRatio = only.kind === "ratio" && !only.figure, above = isRatio ? only.top : only, below = isRatio ? only.bottom : null, isPair = !above.figure && ["plus", "minus", "times"].includes(above.kind), main = isPair ? above.a : above, second = isPair ? above.b : null;
+      const isLong = [main, second, below].some(m => m && !m.figure && (PARTS_OF[m.kind] || m.kind === "number"));
       const put = (a, kind, b, bottom) => { const upper = b ? { kind, a, b } : a; draft.measures[0] = bottom ? { kind: "ratio", top: upper, bottom } : upper; };
       const isTime = draft.by.length === 1 && draft.by[0].unit !== undefined, adds = draft.measures.every(isAdditive), overTime = isTime && ["line", "columns", "table"].includes(draft.type), canCompare = data.date !== null && draft.by.length < 2 && ["card", "line", "columns", "bars", "table"].includes(draft.type), canAim = draft.by.length < 2 && ["card", "line", "columns", "bars"].includes(draft.type);
       if (!overTime || !adds && draft.run) Object.assign(draft, { run: null, change: overTime && draft.change, smooth: overTime ? draft.smooth : null });
       const canMeet = draft.by.length < 2 && ["card", "line", "columns", "bars"].includes(draft.type);
       if (draft.versus === "measure" ? !canMeet : !canCompare) Object.assign(draft, { versus: null, against: null });
       if (!canAim) draft.goal = null;
+      const canGoOn = isTime && ["line", "columns"].includes(draft.type) && !draft.run && !draft.smooth && !draft.change && !draft.versus;
+      if (!canGoOn) draft.ahead = null;
+      const steps = { day: [7, 14, 30], week: [4, 8, 13, 26], month: [3, 6, 12], quarter: [2, 4, 8], year: [1, 2, 3] }[draft.by[0]?.unit] ?? [];
       const course = draft.change ? "change" : draft.smooth ? "smooth" : draft.run ?? "";
-      const byValue = d => d ? `${d.dim}/${d.unit || ""}` : "";
-      const byOf = value => { const [dim, unit] = value.split("/"); return value ? { dim: Number(dim), ...(unit ? { unit } : {}) } : null; };
       const firstChoices = [["", "Nothing, one number"], ...dims.flatMap(([d, i]) => d.type === "date" ? UNITS.slice(UNITS.indexOf(data.step)).map(unit => [`${i}/${unit}`, `${d.label}: ${unit}`, d.of]) : d.values.length > 1 ? [[`${i}/`, d.label, d.of]] : [])];
       const secondChoices = [["", "Nothing"], ...dims.filter(([d, i]) => d.type === "category" && d.values.length > 1 && i !== draft.by[0]?.dim).map(([d, i]) => [`${i}/`, d.label, d.of])];
       const redraw = change => value => { change(value); draw(); };
@@ -1744,11 +2151,12 @@ if (typeof document !== "undefined") (() => {
           draft.by.length && draft.type !== "table" ? field("Split by", h("select", { "aria-label": "Split by", onchange: event => { const by = byOf(event.target.value); draft.by = by ? [draft.by[0], by] : [draft.by[0]]; draw(); } }, options(secondChoices, byValue(draft.by[1])))) : null,
           types.length > 1 ? field("Shown as", h("select", { "aria-label": "Shown as", onchange: event => { draft.type = event.target.value; draw(); } }, options(types.map(t => [t, TYPE_NAMES[t]]), draft.type))) : null,
           overTime ? field("Over time", h("select", { "aria-label": "Over time", onchange: event => { const chosen = event.target.value; Object.assign(draft, { run: ["all", "year"].includes(chosen) ? chosen : null, smooth: chosen === "smooth" ? 3 : null, change: chosen === "change" }); draw(); } }, options(OVER_TIME.filter(([name]) => adds || !["all", "year"].includes(name)), course))) : null,
+          canGoOn ? field("Forecast", h("select", { "aria-label": "Forecast", onchange: event => { draft.ahead = Number(event.target.value) || null; draw(); } }, options([["", "None"], ...[...new Set([...steps, ...(draft.ahead ? [draft.ahead === "auto" ? USUAL_STEPS[draft.by[0].unit] : draft.ahead] : [])])].sort((a, b) => a - b).map(n => [n, n === 1 ? `The next ${draft.by[0].unit}` : `The next ${n} ${draft.by[0].unit}s`])], draft.ahead === "auto" ? USUAL_STEPS[draft.by[0].unit] : draft.ahead ?? ""))) : null,
           canCompare || canMeet ? field("Compared with", h("select", { "aria-label": "Compared with", onchange: event => { const versus = event.target.value || null; Object.assign(draft, { versus, against: versus === "measure" ? draft.against ?? inTable(data.amounts.length > 1 ? { kind: data.amounts[1].usual, amount: 1 } : { kind: "rows" }) : null }); draw(); } },
             options([["", "Nothing"], ...(canCompare ? [["year", "Last year"]] : []), ...(canMeet ? [["measure", "Another number, such as a target"]] : [])], draft.versus ?? "")), draft.against ? measureFields(draft.against, redraw(value => { draft.against = value; })) : null) : null,
-          canAim ? field("Goal", h("input", { type: "number", step: "any", placeholder: "None", value: draft.goal === null || draft.goal === undefined ? null : draft.unit === "%" ? draft.goal * 100 : draft.goal, onchange: event => { const goal = Number(event.target.value); draft.goal = event.target.value === "" || !Number.isFinite(goal) ? null : draft.unit === "%" ? goal / 100 : goal; draw(); } })) : null,
+          canAim ? field("Goal", h("input", { type: "number", step: "any", placeholder: "None", value: draft.goal === null || draft.goal === undefined ? null : unitOf(draft) === "%" ? draft.goal * 100 : draft.goal, onchange: event => { const goal = Number(event.target.value); draft.goal = event.target.value === "" || !Number.isFinite(goal) ? null : unitOf(draft) === "%" ? goal / 100 : goal; draw(); } })) : null,
           ["bars", "columns", "stacked", "treemap", "matrix", "table"].includes(draft.type) && data.dims[draft.by[0].dim].type === "category" ? field("How many at most", h("input", { type: "number", min: 1, max: 500, placeholder: "10", value: draft.top, onchange: event => { draft.top = Math.max(1, Math.round(Number(event.target.value))) || null; draw(); } })) : null,
-          field("Unit, such as € or kg (% for shares)", h("input", { type: "text", maxlength: 6, value: draft.unit, onchange: event => { draft.unit = text(event)?.replace(/\s/g, "") ?? null; draw(); } })),
+          field("Unit, such as € or kg (% for shares)", h("input", { type: "text", maxlength: 6, value: draft.unit, placeholder: unitOf(draft), onchange: event => { draft.unit = text(event)?.replace(/\s/g, "") ?? null; draw(); } })),
           field("Title", h("input", { type: "text", value: draft.title, placeholder: titleOf(data, { ...draft, title: null }), onchange: event => { draft.title = text(event); draw(); } })),
           last),
         preview));
@@ -1769,7 +2177,8 @@ if (typeof document !== "undefined") (() => {
   // ---------------------------------------------------------------- start
 
   document.body.classList.toggle("bare", Boolean(data.bare));
-  if (!framed) page("footer").textContent = `Made with PandexAI from ${data.rowCount.toLocaleString()} rows of ${data.source}. Everything is in this file: it works without internet and sends nothing anywhere.`;
+  document.body.classList.toggle("with-filters", Boolean(data.pivot));
+  if (!framed && page("footer")) page("footer").textContent = `Made with PandexAI from ${data.rowCount.toLocaleString()} rows of ${data.source}. Everything is in this file: it works without internet and sends nothing anywhere.`;
   render();
   let width = innerWidth;
   addEventListener("resize", () => { if (innerWidth !== width) { width = innerWidth; render(); } });

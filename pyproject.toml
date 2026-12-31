@@ -16,6 +16,8 @@ claude = ["anthropic>=2,<3"]
 sql = ["duckdb>=1.1"]
 old-excel = ["python-calamine>=0.2"]
 locked-files = ["cryptography>=42"]
+reports = ["python-pptx>=1.0", "python-docx>=1.1"]
+pdf = ["pdfplumber>=0.11"]
 postgresql = ["psycopg[binary]>=3.1"]
 mysql = ["PyMySQL>=1.1"]
 sqlserver = ["mssql-python>=1"]
@@ -26,6 +28,10 @@ dev = [
   "duckdb>=1.1",
   "python-calamine>=0.2",
   "cryptography>=42",
+  "python-pptx>=1.0",
+  "python-docx>=1.1",
+  "pdfplumber>=0.11",
+  "matplotlib>=3.8",
   "pyftpdlib>=2",
   "pyopenssl>=24",
   "pytest>=8",

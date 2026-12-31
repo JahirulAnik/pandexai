@@ -2,6 +2,7 @@ import os
 import re
 
 from clean import CommandLine, run_command
+from programs import PROGRAMS
 from sources import MAX_ROWS, fetch, look
 from storage import Drawer, unlock
 
@@ -30,8 +31,8 @@ def file_stem(name):
 def main(argv):
     parser = CommandLine(
         "fetch.py",
-        "<web address or folder> [--table <name or number>] [--files <pattern>] [--as <name>] [--replace] [--look]\n"
-        "or: python fetch.py --connection <name> [--table <schema.table> | --query <SQL>] [--limit <number>] [--as <name>] [--replace] [--look]",
+        "<web address, folder or PDF file> [--table <name or number>] [--files <pattern>] [--as <name>] [--replace] [--look]\n"
+        "or: python fetch.py --connection <name> [--table <schema.table> | --query <SQL>] [--limit <number>] [--days <number>] [--as <name>] [--replace] [--look]",
         files="files_or_address",
     )
     parser.add_argument("--connection")
@@ -39,6 +40,7 @@ def main(argv):
     parser.add_argument("--query")
     parser.add_argument("--files")
     parser.add_argument("--limit", type=int, default=MAX_ROWS)
+    parser.add_argument("--days", type=int)
     parser.add_argument("--as", dest="name")
     parser.add_argument("--replace", action="store_true")
     parser.add_argument("--look", action="store_true")
@@ -48,11 +50,13 @@ def main(argv):
         connection, secret = find_connection(args.connection)
         schema, _dot, table = (args.table or "").rpartition(".")
         source = {"kind": "database", "schema": schema, "table": table, "query": args.query, "limit": args.limit}
+        if connection["engine"] in PROGRAMS:
+            table, source = args.table, {"kind": "program", "table": args.table, "days": args.days, "limit": args.limit}
         if not args.look and bool(args.table) == bool(args.query):
             parser.error("say what to read with --table or --query, or see what there is with --look")
     elif len(args.files_or_address) == 1:
         where = args.files_or_address[0]
-        source = {"kind": "folder", "path": where, "files": args.files} if os.path.isdir(where) else {"kind": "web", "address": where, "table": args.table}
+        source = {"kind": "folder", "path": where, "files": args.files} if os.path.isdir(where) else {"kind": "file", "path": where, "table": args.table} if where.lower().endswith(".pdf") and os.path.isfile(where) else {"kind": "web", "address": where, "table": args.table}
     else:
         parser.error("one web address or folder is needed, or --connection")
     if args.look:

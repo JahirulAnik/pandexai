@@ -8,22 +8,31 @@ from datetime import date
 from clean import CommandLine, json_safe, open_table, resolve_input_path, results_folder, run_command
 from comparer import cell_text
 from model import Model, identifying_columns, read_link, restrict, suggest_links
+from validator import take_column
+from views import title_of, view_of
 from visuals import (
+    AGGREGATE,
     MAX_PACKED_ROWS,
     PARTS_OF,
+    _columns_of,
+    _measures_of,
     dimension_label,
+    evaluate,
     main_date,
     pack,
     page_date,
     parse_visual,
     prepare,
     pretty,
+    read_measure,
     read_visuals,
+    sort_columns,
     suggest_chart,
     suggest_dashboard,
     tidy_facts,
     visual_facts,
 )
+from wording import card_line
 
 LAYOUT_FILE = "pandex-dashboard.txt"
 PAGE_FOLDER = os.path.dirname(os.path.abspath(__file__))
@@ -171,64 +180,104 @@ def build_page(data):
     return re.sub(r"\{\{(\w+)\}\}", lambda m: parts[m[1]], part("dashboard_page.html"))
 
 
-def dashboard_file(path, visuals=(), filters=(), title=None, color=None, logo=None, layout_path=None, locked=False, others=(), links=(), model_path=None, only=(), choices_path=None):
-    """Writes <name>_dashboard_results/dashboard.html. The visuals are the given ones, or
-    those written in layout_path, or (with neither) a sensible choice for this data. others are more
-    files that are linked with it. The app names them, and what they are called, in model_path. With
-    only, the page holds nothing but the rows that meet these conditions."""
-    df, _duplicate_column_names, notes = open_table(path)
+class Plan:
+    """What a dashboard shows, before it is drawn: the rows it is about, the charts that were read, and how it
+    should look. The visuals are the given ones, or those written in layout_path, or (with neither) a sensible
+    choice for this data. A report for PowerPoint or Word begins with the same."""
+
+    def __init__(self, path, visuals=(), filters=(), title=None, color=None, logo=None, layout_path=None, others=(), links=(), model_path=None):
+        self.path = path
+        self.df, _duplicate_column_names, self.notes = open_table(path)
+        if len(self.df) == 0:
+            return
+        table, dates = prepare(self.df)
+        layout = read_layout(layout_path) if layout_path else {"visuals": [], "filters": [], "with": [], "links": []}
+        self.given = _read_model(model_path) if model_path else None
+        self.paths = [path, *([t["file"] for t in self.given["tables"]] if self.given else others or [_next_to(p, layout_path) for p in layout["with"]])]
+        self.model = model = connect_files(self.paths, table, dates, self.given or {"links": links or layout["links"]})
+        self.table, self.dates, self.own_dates, self.reader, self.known_dates = table, dates, dates, model or table, model.dates if model else dates
+        texts, wanted_filters = list(visuals), list(filters) or layout["filters"]
+        self.source = "command"
+        if not texts and layout["visuals"]:
+            texts, self.source = layout["visuals"], layout_path
+        elif not texts:
+            self.source = "automatic"
+            texts, suggested = suggest_dashboard(*(model.wide_table(0)[:2] if model else (table, dates)))
+            wanted_filters = wanted_filters or suggested
+
+        self.parsed, self.pages, problems = read_visuals(texts, self.reader, self.known_dates)
+        self.left_out = [{"visual": text, "why": why} for text, why in problems]
+        if problems and self.source != layout_path:
+            raise ValueError(problems[0][1])
+        if not self.parsed:
+            raise ValueError(f"None of the visuals in {layout_path} fit this file. {self.left_out[0]['why']}")
+        columns = model.real if model else {str(c).lower(): c for c in table.columns}
+        self.filter_columns = []
+        for name in wanted_filters:
+            column = columns.get(name.lower())
+            if column is None and self.source != layout_path:
+                raise ValueError(f"There is no column called '{name}'. The columns are: {', '.join(map(str, self.reader.columns))}.")
+            if column is not None and column not in self.known_dates:
+                self.filter_columns.append(column)
+        stem = os.path.splitext(source_name(path).replace("::", "_"))[0]
+        self.title = title or layout.get("title") or pretty(stem)[:1].upper() + pretty(stem)[1:]
+        self.color = read_color(color or layout["color"]) if color or layout.get("color") else None
+        self.logo = logo or layout.get("logo")
+
+    def gather(self, only_used):
+        """Brings the rows of all tables together that the charts count something in."""
+        if self.model:
+            self.table, self.dates, self.parsed = self.model.gather(self.parsed, PARTS_OF, only_used, MAX_PACKED_ROWS)
+            self.filter_columns = [c for c in self.filter_columns if c in self.table.columns]
+
+    def hide(self, names):
+        """Leaves out every chart and filter that uses one of these columns, so nothing of them gets into the
+        page. A column of the same name in a linked table is meant too. False if no chart is left."""
+        hidden = {str(name).lower().rpartition(".")[2] for name in names}
+
+        def is_hidden(column):
+            return str(column).lower().rpartition(".")[2] in hidden
+
+        def uses(visual):
+            return any(is_hidden(c) for m in _measures_of(visual) for _kind, c in _columns_of(m)) or any(is_hidden(d["column"]) for d in visual["by"])
+
+        self.parsed = [v for v in self.parsed if not uses(v)]
+        self.filter_columns = [c for c in self.filter_columns if not is_hidden(c)]
+        if self.pages:  # a page on which nothing is left is no page any more
+            used = sorted({v["page"] for v in self.parsed})
+            self.pages = [self.pages[p] for p in used]
+            self.parsed = [{**v, "page": used.index(v["page"])} for v in self.parsed]
+        return any(v["type"] != "text" for v in self.parsed)
+
+    def restrict(self, only):
+        """Leaves out the rows that don't meet the conditions. False if none is left."""
+        self.table, self.dates = restrict(self.table, self.dates, only, strict=True)
+        return bool(len(self.table))
+
+
+def dashboard_file(path, visuals=(), filters=(), title=None, color=None, logo=None, layout_path=None, locked=False, others=(), links=(), model_path=None, only=(), choices_path=None, hide=()):
+    """Writes <name>_dashboard_results/dashboard.html. others are more files that are linked with it. The app
+    names them, and what they are called, in model_path. With only, the page holds nothing but the rows that
+    meet these conditions, and with hide, no chart that uses one of these columns."""
+    plan = Plan(path, visuals, filters, title, color, logo, layout_path, others, links, model_path)
+    df, notes = plan.df, plan.notes
     if len(df) == 0:
         return {
             "file": path, "warning": "This file has columns but zero data rows - there is nothing to show yet.", **notes,
         }
-
-    table, dates = prepare(df)
-    layout = read_layout(layout_path) if layout_path else {"visuals": [], "filters": [], "with": [], "links": []}
-    given = _read_model(model_path) if model_path else None
-    paths = [path, *([t["file"] for t in given["tables"]] if given else others or [_next_to(p, layout_path) for p in layout["with"]])]
-    model = connect_files(paths, table, dates, given or {"links": links or layout["links"]})
-    own_dates, reader, known_dates = dates, model or table, model.dates if model else dates
-    texts, wanted_filters = list(visuals), list(filters) or layout["filters"]
-    source = "command"
-    if not texts and layout["visuals"]:
-        texts, source = layout["visuals"], layout_path
-    elif not texts:
-        source = "automatic"
-        texts, suggested = suggest_dashboard(*(model.wide_table(0)[:2] if model else (table, dates)))
-        wanted_filters = wanted_filters or suggested
-
-    parsed, pages, problems = read_visuals(texts, reader, known_dates)
-    left_out = [{"visual": text, "why": why} for text, why in problems]
-    if problems and source != layout_path:
-        raise ValueError(problems[0][1])
-    if not parsed:
-        raise ValueError(f"None of the visuals in {layout_path} fit this file. {left_out[0]['why']}")
-
-    columns = model.real if model else {str(c).lower(): c for c in table.columns}
-    filter_columns = []
-    for name in wanted_filters:
-        column = columns.get(name.lower())
-        if column is None and source != layout_path:
-            raise ValueError(f"There is no column called '{name}'. The columns are: {', '.join(map(str, reader.columns))}.")
-        if column is not None and column not in known_dates:
-            filter_columns.append(column)
-    if model:
-        table, dates, parsed = model.gather(parsed, PARTS_OF, locked, MAX_PACKED_ROWS)
-        filter_columns = [c for c in filter_columns if c in table.columns]
+    if hide and not plan.hide(hide):
+        return {"file": path, "warning": "Every chart uses a column that is hidden, so there is nothing to show."}
+    plan.gather(locked)
     if choices_path:
-        _write_choices(choices_path, table, dates)
-    if only:
-        table, dates = restrict(table, dates, only, strict=True)
-        if not len(table):
-            return {"file": path, "warning": "No row is left with this condition, so there is nothing to show."}
+        _write_choices(choices_path, plan.table, plan.dates)
+    if only and not plan.restrict(only):
+        return {"file": path, "warning": "No row is left with this condition, so there is nothing to show."}
+    table, dates, parsed, model, pages, title = plan.table, plan.dates, plan.parsed, plan.model, plan.pages, plan.title
 
-    stem = os.path.splitext(source_name(path).replace("::", "_"))[0]
-    title = title or layout.get("title") or pretty(stem)[:1].upper() + pretty(stem)[1:]
     data = {
         "title": title, "source": source_name(path), "built": date.today().isoformat(), "rowCount": table.rows_of_main() if hasattr(table, "belongs") else len(table),
-        "color": read_color(color or layout["color"]) if color or layout.get("color") else None,
-        "logo": read_logo(logo or layout["logo"]) if logo or layout.get("logo") else None,
-        "locked": locked, "pages": pages, **({"with": [p.replace(os.sep, "/") for p in paths[1:]], "links": [link_text(model, link) for link in model.links]} if model and not given and not locked else {}), **pack(table, dates, parsed, list(dict.fromkeys(filter_columns)), only_shown=locked),
+        "color": plan.color, "logo": read_logo(plan.logo) if plan.logo else None,
+        "locked": locked, "pages": pages, **({"with": [p.replace(os.sep, "/") for p in plan.paths[1:]], "links": [link_text(model, link) for link in model.links]} if model and not plan.given and not locked else {}), **pack(table, dates, parsed, list(dict.fromkeys(plan.filter_columns)), only_shown=locked),
     }
     folder = results_folder(path, "dashboard")
     output_path = os.path.join(folder, "dashboard.html")
@@ -237,23 +286,67 @@ def dashboard_file(path, visuals=(), filters=(), title=None, color=None, logo=No
 
     report = {
         "file": path, "row_count": len(df), "title": title, "output_folder": folder, "dashboard_file": output_path,
-        "visuals_source": source, "filters": [str(c) for c in filter_columns],
+        "visuals_source": plan.source, "filters": [str(c) for c in plan.filter_columns],
         "visuals": [tidy_facts(visual_facts(v, table, dates, page_date(parsed, dates))) for v in parsed],
+        "key_figures": [card_line(title_of(v), view_of(v, table, dates)) for v in parsed if v["type"] == "card"],
         "columns_in_the_page": [entry["name"] for entry in [*data["dims"], *data["amounts"]]],
     }
     report["columns_in_the_page"] = list(dict.fromkeys(report["columns_in_the_page"]))
     if pages:
         report["pages"] = pages
-    if left_out:
-        report["visuals_left_out"] = left_out
+    if plan.left_out:
+        report["visuals_left_out"] = plan.left_out
     if model:
-        report.update(_about_tables(model, paths))
+        report.update(_about_tables(model, plan.paths))
+    own_dates = plan.own_dates
     if own_dates:
         report["date_column"] = dimension_label({"column": main_date(own_dates)})
         undated = int(own_dates[main_date(own_dates)].isna().sum())
         if undated:
             report["rows_without_a_date"] = undated
     return {**report, **notes}
+
+
+def plain_page(table, dates, visuals, filters, title, source, **more):
+    """A finished page with a few charts, as a result of another command. Whoever opens it can filter it, but
+    not change it."""
+    return build_page({
+        "title": title, "source": source_name(source), "built": date.today().isoformat(), "rowCount": len(table), "color": None, "logo": None, "locked": True, "pages": [],
+        **pack(table, dates, visuals, list(filters), only_shown=True), **more})
+
+
+def small_page(table, dates, visuals, color=None, filters=(), **more):
+    """A page with nothing but its charts, for inside of the app."""
+    return build_page({
+        "title": "Chart", "source": "", "built": date.today().isoformat(), "rowCount": len(table), "color": read_color(color) if color else None, "logo": None,
+        "locked": False, "bare": True, "pages": [], **pack(table, dates, visuals, list(filters)), **more})
+
+
+def figure_page(path, name, formula, given=None, color=None):
+    """A key figure that is being written: its number now, and how it went on. given are the linked tables."""
+    df = open_table(path)[0]
+    if len(df) == 0:
+        raise ValueError("This file has no rows yet.")
+    table, dates = prepare(df)
+    model = connect_files([path, *(t["file"] for t in given["tables"])] if given else [path], table, dates, given)
+    reader, known = model or table, model.dates if model else dates
+    if (aggregate := AGGREGATE.fullmatch(name)) and take_column(aggregate[2], [str(c) for c in reader.columns]) == (aggregate[2], ""):
+        raise ValueError(f"There is a column called {aggregate[2]}, so '{name}' already means something else. Choose another name.")
+    measure, rest = read_measure(formula, reader)
+    if rest and not re.fullmatch(r"in\s+\S+", rest, re.IGNORECASE):
+        raise ValueError(f"'{rest}' at the end couldn't be understood. A key figure is a single number, such as: total profit / total amount")
+    core, kinds = formula[:len(formula) - len(rest)].strip(), sort_columns(table, dates)
+    group = next((c for c in [*kinds["categories"], *kinds["names"]] if table[c].nunique() > 1), None)
+    lines = [f"{name}: {formula}"] if name else [formula]
+    if known:
+        lines.append(f"{f'{name} over time: ' if name else ''}{core} by date {rest} full")
+    elif group is not None:
+        lines.append(f'{core} by "{group}" top 12 {rest} full')
+    visuals = [parse_visual(line, reader, known) for line in lines]
+    if model:
+        table, dates, visuals = model.gather(visuals, PARTS_OF, True, MAX_PACKED_ROWS)
+    whole = evaluate(table, dates, visuals[0]["measures"][0], [])
+    return {"value": tidy_facts(float(whole.iloc[0])) if len(whole) else None, "unit": visuals[0]["unit"] or measure.get("unit"), "page": small_page(table, dates, visuals, color, locked=True)}
 
 
 def chart_page(df, text=None, color=None):
@@ -263,11 +356,7 @@ def chart_page(df, text=None, color=None):
         raise ValueError("There is nothing to draw, because the answer has no rows.")
     table, dates = prepare(df)
     line = text or suggest_chart(table, dates)
-    visual = parse_visual(line, table, dates)
-    data = {
-        "title": "Chart", "source": "", "built": date.today().isoformat(), "rowCount": len(df), "color": read_color(color) if color else None, "logo": None,
-        "locked": False, "bare": True, "pages": [], **pack(table, dates, [{**visual, "size": "full"}], [])}
-    return build_page(data), line
+    return small_page(table, dates, [{**parse_visual(line, table, dates), "size": "full"}], color), line
 
 
 def _write_choices(path, table, dates):
@@ -296,12 +385,13 @@ def main(argv):
     parser = CommandLine(
         "dashboard.py",
         "<path-to-file> [--show <visual>] [--filter <column>] [--title <text>] [--color <#code>] [--logo <picture>] "
-        "[--layout <file>] [--with <another file>] [--link <a.column = b.column>] [--only <condition>] [--locked]",
+        "[--layout <file>] [--with <another file>] [--link <a.column = b.column>] [--only <condition>] [--hide <column>] [--locked]",
     )
     parser.add_argument("--with", action="append", default=[], dest="others")
     parser.add_argument("--link", action="append", default=[], dest="links")
     parser.add_argument("--model")
     parser.add_argument("--only", action="append", default=[])
+    parser.add_argument("--hide", action="append", default=[])
     parser.add_argument("--rows")
     parser.add_argument("--choices")
     parser.add_argument("--show", action="append", default=[])
@@ -318,7 +408,7 @@ def main(argv):
         args.only = _read_model(args.rows)
     layout_path = args.layout or (LAYOUT_FILE if os.path.exists(LAYOUT_FILE) else None)
     report = dashboard_file(
-        path, args.show, args.filter, args.title, args.color, args.logo, layout_path, args.locked, args.others, args.links, args.model, args.only, args.choices
+        path, args.show, args.filter, args.title, args.color, args.logo, layout_path, args.locked, args.others, args.links, args.model, args.only, args.choices, args.hide
     )
     if not args.files:
         report["used_last_gathered_file"] = path

@@ -24,6 +24,7 @@ Revenue so far: total amount vs last year in €
 Orders so far: number of rows vs last year
 Margin so far: total profit / total amount vs last year in %
 Added up over the year: total amount by month running within the year vs last year in € full
+How it will probably go on: total amount by month forecast 4 in € full
 Products: total amount by product vs last year in € half
 Regions: table of total amount, number of rows by region vs last year half
 
@@ -35,5 +36,5 @@ Order size and value: scatter of number of rows, average amount by customer half
 What is left: total profit by product as waterfall in € half
 How big orders are: spread of amount half
 Growth: total amount by quarter vs last year as growth half
-Products and regions: total amount by product and region as matrix in € full
+Products and customers: pivot of total amount by product, customer across year, quarter highest first top 5 in € full
 text: These orders are made up. Press “Edit dashboard” to change anything on this page.

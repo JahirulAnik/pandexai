@@ -13,13 +13,20 @@ import startup
 from app_ai import Connection
 from app_alerts import Alerts
 from app_chat import Chat
+from app_columns import Columns
+from app_comments import Comments
+from app_figures import Figures
 from app_http import DASHBOARD_RULES, PAGE_RULES, TYPES, WEB, Body, Handler, Server
+from app_mailings import Mailings
 from app_online import Published, Tunnel
+from app_pivots import Pivots
 from app_prepare import Prepare
+from app_python import Notebooks
 from app_sources import ENGINES, Sources, choose_folder
 from app_sql import Worksheets
 from app_stores import Stores
 from app_team import TeamServer
+from app_versions import Versions
 from app_workspace import Problem, Workspace
 from storage import read_json, write_json
 
@@ -68,12 +75,14 @@ class AppHandler(Handler):
         if seen := re.fullmatch(r"/dashboard/([0-9a-f]{12})/as/([0-9a-f]{12})", path):
             return self.answer(lambda: app.seen_by(seen[1], seen[2]), TYPES[".html"], [("Content-Security-Policy", DASHBOARD_RULES)])
         if chart := re.fullmatch(r"/chart/([0-9a-f]{16})", path):
-            return self.answer(lambda: app.sql.chart_page(chart[1]), TYPES[".html"], [("Content-Security-Policy", DASHBOARD_RULES)])
+            return self.answer(lambda: app.workspace.kept_page(chart[1]), TYPES[".html"], [("Content-Security-Policy", DASHBOARD_RULES)])
+        if path == "/made":
+            return self.answer(lambda: app.workspace.result_page(query.get("file", "")), TYPES[".html"], [("Content-Security-Policy", DASHBOARD_RULES)])
         if path == "/api/chat":
             return self.send_lines(app.chat.follow())
         action = {"/api/state": app.state, "/api/reports": app.workspace.reports, "/api/ai": app.ai.status, "/api/sql": app.sql.all}.get(path)
         if path == "/api/preview":
-            action = lambda: app.workspace.preview(query.get("file", ""))  # noqa: E731
+            action = lambda: app.preview(query.get("file", ""))  # noqa: E731
         if path == "/api/report":
             action = lambda: app.workspace.report(query.get("id", ""))  # noqa: E731
         if action is None:
@@ -89,6 +98,8 @@ class AppHandler(Handler):
         def add():
             body = Body(self.rfile, self.body_length(1 << 40))
             try:
+                if query.get("name", "").lower().endswith(".pdf"):
+                    return self.server.app.sources.take_pdf(query["name"], body, body.left)
                 return self.server.app.workspace.add(query.get("name", ""), body, body.left, query.get("if_exists", "ask"))
             finally:
                 body.forget()
@@ -146,9 +157,12 @@ class App:
         self.ai = Connection()
         self.sources = Sources(self.workspace)
         self.alerts = Alerts(self.workspace, address=lambda: f"http://127.0.0.1:{self.port}/#alerts")
-        self.stores = Stores(self.workspace, self.sources)
-        self.sql, self.prepare = Worksheets(self.workspace, self.sources), Prepare(self.workspace)
-        self.chat = Chat(self.workspace, self.ai, self.sources, self.sql, self.prepare, self.alerts)
+        self.versions, self.columns, self.comments = Versions(self.workspace), Columns(self.workspace), Comments(self.workspace)
+        self.team.comments = self.comments
+        self.stores, self.figures = Stores(self.workspace, self.sources), Figures(self.workspace)
+        self.pivots, self.mailings = Pivots(self.workspace), Mailings(self.workspace, self.alerts, self.sources)
+        self.sql, self.prepare, self.python = Worksheets(self.workspace, self.sources), Prepare(self.workspace), Notebooks(self.workspace)
+        self.chat = Chat(self.workspace, self.ai, self.sources, self.sql, self.prepare, self.alerts, self.figures, self.columns)
         self.idle, self.shown = 0, float("-inf")
         self.running_file = os.path.join(self.workspace.store, "keep_running.json")
         workspace, team, ai, chat, sources, sql, prepare, alerts = self.workspace, self.team, self.ai, self.chat, self.sources, self.sql, self.prepare, self.alerts
@@ -172,7 +186,7 @@ class App:
             "/api/online": lambda m: self.online(),
             "/api/online/files": lambda m: {"files": self.published.choose(m)},
             "/api/online/tunnel": lambda m: {"tunnel": self.tunnel.change(m)},
-            "/api/team/choices": lambda m: {"choices": workspace.choices()},
+            "/api/team/choices": lambda m: {"choices": workspace.choices(), "columns": workspace.shared_columns()},
             "/api/team/person": lambda m: team.keep_person(m),
             "/api/team/person/remove": lambda m: team.remove_person(m["id"]),
             "/api/team/person/invite": lambda m: team.invite(m["id"]),
@@ -196,6 +210,39 @@ class App:
             "/api/alerts/read": lambda m: alerts.read(),
             "/api/alerts/way": lambda m: alerts.save_ways(m),
             "/api/alerts/try": lambda m: alerts.try_computer(),
+            "/api/figures": lambda m: self.figures.public(),
+            "/api/figures/look": lambda m: self.figures.look(m),
+            "/api/figures/keep": lambda m: self.figures.keep(m),
+            "/api/figures/remove": lambda m: self.figures.remove(m["name"]),
+            "/api/figures/back": lambda m: self.figures.put_back(m),
+            "/api/dashboard/files": lambda m: self.mailings.make(m),
+            "/api/mailings": lambda m: self.mailings.public(),
+            "/api/mailings/look": lambda m: self.mailings.look(m),
+            "/api/mailings/keep": lambda m: self.mailings.keep(m),
+            "/api/mailings/switch": lambda m: self.mailings.switch(m["id"], m["on"]),
+            "/api/mailings/remove": lambda m: self.mailings.remove(m["id"]),
+            "/api/mailings/back": lambda m: self.mailings.put_back(m["mailing"]),
+            "/api/mailings/send": lambda m: self.mailings.send_now(m),
+            "/api/versions": lambda m: self.versions.public(m["file"]),
+            "/api/versions/look": lambda m: self.versions.look(m),
+            "/api/versions/compare": lambda m: self.versions.compare(m),
+            "/api/versions/back": lambda m: self.versions.bring_back(m),
+            "/api/versions/save": lambda m: self.versions.save_as(m),
+            "/api/versions/lost": lambda m: {"lost": self.versions.lost()},
+            "/api/columns": lambda m: self.columns.look(m),
+            "/api/columns/keep": lambda m: self.columns.keep(m),
+            "/api/comments": lambda m: {"comments": self.comments.read(m["dashboard"])},
+            "/api/comments/add": lambda m: {"comments": self.comments.add(m["dashboard"], m, m.get("name") or workspace.settings()["company"] or "Me")},
+            "/api/comments/done": lambda m: {"comments": self.comments.change(m["dashboard"], m["id"], done=m["done"])},
+            "/api/comments/remove": lambda m: {"comments": self.comments.change(m["dashboard"], m["id"])},
+            "/api/pivots": lambda m: self.pivots.public(),
+            "/api/pivot/open": lambda m: self.pivots.open(m),
+            "/api/pivot/keep": lambda m: self.pivots.keep(m),
+            "/api/pivot/remove": lambda m: self.pivots.remove(m["id"]),
+            "/api/pivot/back": lambda m: self.pivots.put_back(m),
+            "/api/pivot/save": lambda m: self.pivots.save(m),
+            "/api/pivot/behind": lambda m: self.pivots.behind(m),
+            "/api/pivot/dashboard": lambda m: self.pivots.put_on_dashboard(m),
             "/api/store": lambda m: self.stores.save(m),
             "/api/store/change": lambda m: self.stores.change(m),
             "/api/sql/tables": lambda m: sql.tables(),
@@ -209,6 +256,17 @@ class App:
             "/api/sql/sheet": lambda m: sql.keep(m),
             "/api/sql/sheet/remove": lambda m: sql.remove(m["id"]),
             "/api/sql/sheet/back": lambda m: sql.put_back(m),
+            "/api/python": lambda m: self.python.public(),
+            "/api/python/agree": lambda m: self.python.agree(),
+            "/api/python/keep": lambda m: self.python.keep(m),
+            "/api/python/remove": lambda m: self.python.remove(m["id"]),
+            "/api/python/back": lambda m: self.python.put_back(m),
+            "/api/python/run": lambda m: self.python.run(m),
+            "/api/python/so_far": lambda m: self.python.so_far(m),
+            "/api/python/stop": lambda m: self.python.stop(m),
+            "/api/python/anew": lambda m: self.python.begin_anew(m["id"]),
+            "/api/python/install": lambda m: self.python.install(m),
+            "/api/python/jupyter": lambda m: self.python.for_jupyter(m),
             "/api/prepare/open": lambda m: prepare.open(m),
             "/api/prepare/look": lambda m: prepare.look(m),
             "/api/prepare/column": lambda m: prepare.column(m),
@@ -237,9 +295,15 @@ class App:
         workspace = self.workspace
         return {
             "folder": workspace.folder, "version": self.version, "files": workspace.files(), "dashboards": workspace.dashboards(),
-            "settings": workspace.settings(), "team": self.team.status(), "rules": workspace.rules(), "ai": self.ai.status(), "linked": workspace.links.groups(), "alerts": self.alerts.count(), "keeps_running": self.keeps_running, "stored": self.stores.public(),
-            "sources": self.sources.public(), "connections": self.sources.connections.public(), "engines": ENGINES, "stamp": self.sources.stamp,
+            "settings": workspace.settings(), "team": self.team.status(), "rules": workspace.rules(), "ai": self.ai.status(), "linked": workspace.links.groups(), "alerts": self.alerts.count(), "keeps_running": self.keeps_running, "stored": self.stores.public(), "figures": self.figures.names(), "comments": self.comments.counts(),
+            "sources": {**self.python.origins(), **self.sources.public()}, "connections": self.sources.connections.public(), "engines": ENGINES, "stamp": self.sources.stamp,
         }
+
+    def preview(self, file_id):
+        """The first rows of a file, with what somebody has written down about its columns."""
+        shown = self.workspace.preview(file_id)
+        meanings = self.columns.of(file_id, [c["name"] for c in shown["columns"]])
+        return {**shown, "columns": [{**c, "meaning": meanings.get(c["name"])} for c in shown["columns"]]}
 
     @property
     def keeps_running(self):
@@ -315,13 +379,16 @@ class App:
         self.stop()
 
     def _look_after(self):
-        """Fetches what is due, and then looks at the numbers that somebody wants to be told about."""
+        """Keeps what has changed, fetches what is due, and then looks at the numbers that somebody wants to be
+        told about."""
+        self.versions.look_after()
         self.sources.refresh_what_is_due()
         if self.alerts.check():
             self.sources.stamp += 1  # the window asks for it, and shows the news
         self.tunnel.look_after()
         self.published.look_after()
         self.stores.look_after()
+        self.mailings.check()
 
     def _warm_up(self):
         """Loading pandas takes a second or two, and so does what talks to Claude. Doing it now makes

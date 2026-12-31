@@ -1,0 +1,35 @@
+# How charts of the Python page look, unless a cell says something else.
+backend: module://drawn
+figure.figsize: 7.6, 3.9
+figure.dpi: 110
+savefig.dpi: 140
+figure.facecolor: white
+axes.facecolor: white
+axes.prop_cycle: cycler('color', ['177a5f', 'd4541b', '2f6fb0', 'c4932a', '7a5aa8', '4c9a9a', 'a8486a', '6b7a3a'])
+axes.edgecolor: b9c7c2
+axes.labelcolor: 46574f
+axes.titlelocation: left
+axes.titleweight: semibold
+axes.titlesize: 12
+axes.titlepad: 12
+axes.spines.top: False
+axes.spines.right: False
+axes.grid: True
+axes.grid.axis: y
+axes.axisbelow: True
+grid.color: e3ebe7
+grid.linewidth: 0.8
+lines.linewidth: 2
+lines.solid_capstyle: round
+patch.linewidth: 0
+xtick.color: 6b7b74
+ytick.color: 6b7b74
+xtick.major.size: 0
+ytick.major.size: 0
+legend.frameon: True
+legend.framealpha: 0.88
+legend.facecolor: white
+legend.edgecolor: none
+font.family: sans-serif
+font.sans-serif: Segoe UI, Helvetica Neue, Arial, Noto Sans, DejaVu Sans
+font.size: 10

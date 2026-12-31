@@ -38,6 +38,8 @@ pass each one with --show. A visual is written like this:
     spread of amount                            how often which amounts occur
     map of total amount by country              also by state or city
     total amount vs total target by month       two numbers next to each other
+    total amount by month forecast 3            and how the next 3 months will probably be
+    pivot of total amount by region, customer across year    a table with groups in groups
     text: Returns are not included.             a note between the charts
 
 - Use column names exactly as they are in the file, in double quotes if they contain
@@ -65,6 +67,10 @@ pass each one with --show. A visual is written like this:
   - "goal 5000": a line that should be reached. For one number, how much of it is reached.
   - "vs total target": another number, for example from a second table. It is drawn next to
     the first one, and a key figure says how far apart they are.
+- "forecast 3" at the end shows how a development will probably go on, with the range in
+  which it lies in 8 of 10 cases. See commands/forecast.md.
+- A pivot table: "pivot of <numbers> by <lines> across <columns>". At the end: "as share of
+  row", "as share of column" or "as share of all", "highest first", "top 5".
 - Visuals that are one number become the key figures at the top.
 - Pages: "page: Details" begins a new page. Everything after it is on that page. Give a page
   one question it answers, and leave it out for a small dashboard.
@@ -77,6 +83,25 @@ order, divide two totals instead of averaging a column of percentages.
 If a file has a column called "rows", a database has added it up before: each row stands
 for so many. Then "total rows" says how many there are, and "total amount / total rows" is
 the average. The script does that by itself when it chooses the visuals.
+
+## Key figures and what columns mean
+
+Two text files in the project folder hold what a company has agreed on. Read them if they are
+there, and use their names and words.
+
+pandex-figures.txt has one key figure per line. Its name can then be used wherever a number
+is asked for, in every command: --show "Margin by month", --what Margin.
+
+    # What is left of the sales
+    Margin = total profit / total amount in %
+    Average order = total amount / number of rows in €
+
+If the user explains how a number is meant ("for us the margin is without shipping"), offer to
+write it there. A key figure can use others by their name.
+
+pandex-columns.txt says what the columns mean: "amount = In euros, with tax". For one file only,
+write its name in front: "orders.csv: amount = ...". The dashboard shows it when somebody
+points at the "i" of a chart.
 
 ## Several tables
 
@@ -112,6 +137,8 @@ Files that belong together are used side by side, without combining them first:
    - --link "<table>.<column> = <table>.<column>": only if a link isn't found by itself
    - --only "<condition>", such as "region = North" (written as in commands/calculate.md):
      the page holds no other rows, in none of its tables. For somebody who may only see a part.
+   - --hide "<column>": takes a column out completely, such as a salary, also where a key
+     figure or a chart needs it. Repeat it for more. For somebody who may not see it.
    - --locked: for sharing. Leaves out the editor and every column no visual uses.
    - --model, --rows and --choices are used by the app itself. Don't use them.
 2. The script prints a JSON report. Fields to look for:

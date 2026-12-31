@@ -168,6 +168,7 @@ class Handler(BaseHTTPRequestHandler):
         self.line({"message": {"role": "assistant", "content": ""}, "done": True, "done_reason": turn.get("stop_reason", "stop"), "prompt_eval_count": 3000, "eval_count": 50})
 
     def pull(self, body):
+        self.server.pulling.set()
         self.start_stream("application/x-ndjson")
         self.line({"status": "pulling manifest"})
         for done in range(0, 101, 25):
@@ -191,7 +192,7 @@ class FakeAI(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", port), Handler)
         self.script, self.requests, self.pause = [], [], pause
         self.local = {"qwen3.5:4b": (3_400_000_000, ["completion", "tools", "thinking"]), "poet:1b": (900_000_000, ["completion"])}
-        self.hold, self.hung_up = threading.Event(), threading.Event()
+        self.hold, self.hung_up, self.pulling = threading.Event(), threading.Event(), threading.Event()
         self.address = f"http://127.0.0.1:{self.server_address[1]}"
 
     @staticmethod

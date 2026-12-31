@@ -1,6 +1,6 @@
 ---
 name: pandexai
-description: Cleans, combines, reshapes, checks, compares and analyzes spreadsheets and other data files (Excel, CSV, JSON, Parquet, SQLite) with real pandas scripts, answers SQL about them, and builds interactive dashboards. Use it whenever someone adds a data file and wants it cleaned, deduplicated, merged with another file, reshaped, given new calculated columns, validated against rules, compared with an older version or last year, searched for errors or unusual values, summarized, analyzed, or shown as charts or a dashboard, even if they don't name PandexAI.
+description: Cleans, combines, reshapes, checks, compares and analyzes spreadsheets and other data files (Excel, CSV, JSON, Parquet, SQLite) with real pandas scripts, answers SQL about them, and builds interactive dashboards. Use it whenever someone adds a data file and wants it cleaned, deduplicated, merged with another file, reshaped, given new calculated columns, validated against rules, compared with an older version or last year, searched for errors or unusual values, summarized, analyzed, forecast, tested for real differences, or shown as charts, a pivot table, a dashboard or a finished report (PowerPoint, Word), even if they don't name PandexAI.
 license: MIT
 ---
 
@@ -29,18 +29,24 @@ options, the fields of the report, and how to present them.
 
 | Name | What people ask for |
 |---|---|
-| fetch | a table on a web page or a file on the web, if this environment can go online |
+| fetch | a table in a PDF, on a web page, or a file on the web, if this environment can go online |
 | clean | duplicates, blanks, messy dates and spelling |
 | gather | several files, or the sheets of a workbook, combined into one |
 | prepare | columns renamed, split, calculated or looked up, rows filtered, tables turned around |
 | profile | a quick look at what is in each column |
 | analyze | trends, connections, differences between groups, outliers |
 | calculate | one exact number or ranking: sales in March, the ten best customers, every open order |
+| forecast | how a number will probably go on: the sales of the next months |
+| difference | whether two or more groups really differ, or only by chance |
+| influences | what makes a number high or low |
+| customers | who comes back, the best customers, who has gone silent, which products bring 80% |
+| pivot | a pivot table like in Excel, with groups in groups and all totals |
 | sql | questions in SQL, or ones that need several files at once |
 | validate | checking the data against rules |
 | compare | what changed between two files, or between two months or years |
 | anomalies | what doesn't fit: unknown customers, contradictions, sudden jumps, gaps |
 | dashboard | charts, maps and key figures to click through, like in Power BI, from one file or several that belong together |
+| report | a finished report as PowerPoint, Word or Excel file, for a meeting or the boss |
 
 - Every script prints one JSON report. If it contains "error", fix the command if that was
   the cause, otherwise pass the message on in plain words.
@@ -49,6 +55,9 @@ options, the fields of the report, and how to present them.
 - A number that isn't in a report yet comes from calculate, even a difference or a share.
 - For a dashboard about files that belong together (orders and customers), use `--with`
   instead of gather: every number is then counted in its own table.
+- What a company means with a key figure ("our margin is without shipping") goes into
+  `pandex-figures.txt`, and what a column means into `pandex-columns.txt`. See
+  `commands/dashboard.md`. Every command knows them then.
 - Messy data first needs clean. Offer it before you analyze or build a dashboard.
 - If a report contains `needs`, install the package that "error" names with pip, and run the
   command again. If this environment can't install it, say what isn't possible because of that.

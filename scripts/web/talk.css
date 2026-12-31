@@ -1,0 +1,29 @@
+/* Comments next to a dashboard, in the app and on the page for colleagues. */
+.remarks { display: flex; flex-direction: column; width: 320px; min-height: 0; border-left: 1px solid var(--line); background: var(--paper); }
+.remarks[hidden] { display: none; }
+.remarks > header { display: flex; align-items: center; justify-content: space-between; padding: 14px 12px 10px 18px; }
+.remarks h2 { font-size: 16px; }
+.remarks .close { width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--ink-2); font-size: 20px; line-height: 1; cursor: pointer; }
+.remarks .close:hover { background: var(--press); }
+.said { flex: 1; min-height: 0; padding: 0 18px 14px; overflow: auto; scrollbar-width: thin; }
+.said ul { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.said li { padding: 11px 13px 9px; border-radius: 10px; background: var(--band); }
+.said li header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px; }
+.said b { font-weight: 600; overflow-wrap: anywhere; }
+.said time { color: var(--ink-3); font-size: 13px; }
+.said p { margin-top: 3px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.said .about { color: var(--ink-3); font-size: 13px; }
+.said .done { opacity: 0.66; }
+.said li > div { display: flex; gap: 14px; margin-top: 6px; }
+.said li button, .said .more { padding: 2px 0; border: 0; background: none; color: var(--ink-3); font-size: 13px; cursor: pointer; }
+.said li button:hover, .said .more:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.said .more { margin: 14px 0 10px; }
+.said .hint { color: var(--ink-3); font-size: 14px; }
+.remarks form { display: grid; gap: 8px; padding: 14px 18px 18px; border-top: 1px solid var(--line); }
+.remarks textarea { width: 100%; padding: 9px 11px; font: inherit; resize: vertical; }
+.remarks select, .remarks input { width: 100%; }
+.remarks form .button { min-height: 38px; }
+.remarks .problem { color: var(--bad); font-size: 14px; }
+.beside { display: flex; flex: 1; min-height: 0; }
+.beside > iframe { flex: 1; min-width: 0; }
+@media (max-width: 760px) { .beside { position: relative; } .remarks { position: absolute; inset: 0; z-index: 5; width: auto; border-left: 0; } }

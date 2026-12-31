@@ -32,6 +32,8 @@ scripts/
   extras.py                packages that only some people need, and how to get them
   storage.py               writing small files safely, and keeping keys and passwords
   sources.py               the web, folders and databases. Here every database is only read
+  programs.py              Shopify, Google Analytics, Salesforce and others: how each is asked, and how its lists go on
+  pdf_tables.py            finds the tables on the pages of a PDF
   saving.py                the only place that writes into a database, in one step at the very end
   fetch.py                 CLI entry: gets data from one of them and keeps it as a file
   cleaner.py               pure-pandas transforms + clean_dataframe() orchestrator, date and ID helpers
@@ -56,10 +58,18 @@ scripts/
   anomaly_finder.py        broken references, contradictions, extreme values, spikes and gaps
   anomalies.py             CLI entry: find_anomalies(paths) -> writes <first>_anomalies_results/anomalies.xlsx
   visuals.py               reads "total amount by month", suggests visuals, packs the data for the page
+  figures.py, meanings.py  the key figures and the meaning of columns, which stand in text files next to the data
+  forecaster.py            how a development goes on, and how well that worked for the past
+  forecast.py              CLI entry: forecast_file(path) -> writes <name>_forecast_results/forecast.xlsx and a page
+  chance.py                the tests of statistics, without another package
+  difference.py, influences.py, customers.py   CLI entries, each writes a workbook with what it has found
+  pivoter.py, pivot.py     a pivot table with all its totals, and the CLI entry that writes it as a workbook
   model.py                 several linked tables as one: which columns belong together, and every number
                            counted in the rows of its own table
   places.py, maps/         finds countries, states and towns, and draws them. The data is made by tools/build_maps.py
   dashboard.py             CLI entry: dashboard_file(path) -> writes <name>_dashboard_results/dashboard.html
+  views.py, wording.py     what a chart shows, as plain data, and the sentence that says what is to be seen in it
+  reporter.py, report.py   the same visuals as a PowerPoint, Word, PDF or Excel file, and its CLI entry
   dashboard_page.*         the page itself: HTML, CSS and plain JavaScript without libraries. The first half of
                            the script only calculates, and runs in Node.js for the tests
   app.py                   starts, finds and closes the app of a folder. "--serve" is the part that keeps running
@@ -78,14 +88,20 @@ scripts/
   app_links.py             which tables of the folder are linked, and which version of each is used
   app_alerts.py, watch.py, messenger.py  the numbers that are watched, how they went on, and telling somebody
   app_sql.py               worksheets, their history, and answers that become files
+  app_python.py, pythoner.py, drawn.py, matplotlibrc   the Python pages: the app's side, the process in which the
+                           cells run, and how matplotlib draws into the page. Nothing else may start code from there
+  app_pivots.py, app_figures.py, app_columns.py   what the pages with these names keep
+  app_mailings.py          reports that are sent at a fixed time
+  app_versions.py          the older versions of the files
+  app_comments.py          what the owner and the colleagues write next to a dashboard
   app_prepare.py           the page on which a table is changed step by step
   app_chat.py              the chat: the AI's instructions and tools, what it gets to see, the loop, and the check of
                            its numbers. Changing the instructions or tools starts running chats anew
   app_ai.py                the connection to Claude (official package, installed on demand) or Ollama, and the key
   web/                     the app's pages. base.css has the colors, report.js turns reports into sentences,
-                           app.js is the window, chat.js the chat, data.js "Add data", prepare.js, sql.js, links.js,
-                           alerts.js and sharing.js the pages with these names, team.*, join.html and
-                           sign-in*.html are for colleagues
+                           app.js is the window, chat.js the chat, data.js "Add data", talk.js the comments, and prepare.js,
+                           sql.js, python.js, pivot.js, figures.js, links.js, alerts.js, mailings.js, versions.js and
+                           sharing.js the pages with these names. team.*, join.html and sign-in*.html are for colleagues
 claude/                    what is different in the plugin for the Claude app: SKILL.md, README, manifest, icon
 tools/build_claude_plugin.py  puts claude/, commands/ and scripts/ (without the app) into dist/pandexai-for-claude.zip
 tools/build_maps.py        makes scripts/maps/ from public data. Only needed when the maps should change

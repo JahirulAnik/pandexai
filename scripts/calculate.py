@@ -283,6 +283,12 @@ def _about_time(lines, name, column, dimension, all_dates, dates):
     return facts
 
 
+def _units(measures):
+    """A key figure can have a unit of its own: 0.342 in % is 34.2%."""
+    units = {measure_label(m): m["unit"] for m in measures if m.get("unit")}
+    return {"units": units} if units else {}
+
+
 def _groups(lines, names):
     return [{k: v if k in names else tidy(v) for k, v in line.items()} for line in lines.to_dict("records")]
 
@@ -292,11 +298,11 @@ def answer_question(table, all_dates, chosen, measures, dimensions, top=None, bo
     used, dates = table[chosen], {column: days[chosen] for column, days in all_dates.items()}
     overall = {measure_label(m): _overall(used, dates, m) for m in measures}
     if not dimensions:
-        return {"overall": overall}, pd.DataFrame({"what": list(overall), "value": list(overall.values())})
+        return {"overall": overall, **_units(measures)}, pd.DataFrame({"what": list(overall), "value": list(overall.values())})
 
     lines, names, columns = group_lines(used, dates, measures, dimensions)
     first, total = columns[0], next(iter(overall.values()))
-    report = {"overall": overall, "grouped_by": names, "measures": columns, "group_count": len(lines)}
+    report = {"overall": overall, **_units(measures), "grouped_by": names, "measures": columns, "group_count": len(lines)}
     timed = next((i for i, d in enumerate(dimensions) if "unit" in d), None)
     if timed is not None:
         report.update(_about_time(lines, names[timed], first, dimensions[timed], all_dates, dates))

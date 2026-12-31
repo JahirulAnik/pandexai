@@ -21,6 +21,7 @@ main:focus-visible { outline: none; }
 .side .entry[aria-current] { background: var(--side-2); color: var(--on-side); font-weight: 500; }
 .side .entry[aria-current] .icon { color: var(--on-side); }
 .side .add { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--on-side); cursor: pointer; transition: background-color 120ms; }
+.side .kit .entry, .side .rest .entry { min-height: 34px; }
 .side .empty { padding: 4px 10px 0; color: var(--on-side-2); font-size: 14px; }
 .side .rest { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--side-line); }
 .live { display: inline-flex; align-items: center; gap: 6px; }
@@ -58,6 +59,7 @@ th { font-weight: 500; }
 .data thead th { position: sticky; top: 0; z-index: 1; padding-block: 12px 10px; background: var(--paper); box-shadow: inset 0 -1px var(--line); white-space: nowrap; font-size: 14px; font-weight: 600; }
 .data thead small { display: block; margin-top: 1px; color: var(--ink-3); font-size: 12.5px; font-weight: 400; }
 .data thead .gaps { color: var(--warn); }
+.data thead .explained { text-decoration: underline dotted; text-decoration-color: var(--ink-3); text-underline-offset: 3px; cursor: help; }
 .data .row { position: sticky; left: 0; min-width: 52px; background: inherit; color: var(--ink-3); font-size: 13px; font-weight: 400; text-align: right; vertical-align: baseline; padding-block: 5px; }
 .data thead .row { z-index: 2; background: var(--paper); }
 .data tbody tr { background: var(--paper); }
@@ -132,6 +134,7 @@ th { font-weight: 500; }
 .note.bad .icon { color: var(--bad); }
 .note .button { justify-self: start; margin-top: 10px; background: var(--paper); }
 .part { margin-top: 34px; }
+.made-page { display: block; width: calc(100% + 28px); height: 510px; margin: 10px -14px 0; border: 0; border-radius: 8px; }
 .part > p { max-width: 70ch; margin-top: 4px; color: var(--ink-2); }
 .part .scroll { margin: 10px -14px 0; }
 .part th { color: var(--ink-3); font-size: 13.5px; white-space: nowrap; }
@@ -148,6 +151,12 @@ td.good { color: var(--good); font-weight: 500; }
 td .icon { width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; }
 .bar { display: block; width: 72px; height: 4px; margin: 5px 0 0 auto; border-radius: 2px; background: var(--press); }
 .bar::after { content: ""; display: block; width: calc(var(--part) * 100%); height: 100%; border-radius: 2px; background: var(--ink-3); }
+
+/* A value, and between what it lies in 95 of 100 cases. */
+.reach { position: relative; display: block; width: 150px; height: 12px; margin: 4px 0 0 auto; border-radius: 2px; background: linear-gradient(var(--line) 0 0) no-repeat 0 50% / 100% 1px; }
+.reach::before { content: ""; position: absolute; top: 4px; left: calc(var(--from) * 100%); width: calc((var(--to) - var(--from)) * 100%); height: 4px; border-radius: 2px; background: var(--ink-3); opacity: 0.6; }
+.reach::after { content: ""; position: absolute; top: 1px; left: calc(var(--at) * 100% - 5px); width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+td.heated { background: color-mix(in oklch, var(--good) calc(var(--heat) * 52%), transparent); }
 
 .made { display: grid; gap: 2px; }
 .made li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 2px 12px; padding: 10px 0; }
@@ -191,6 +200,7 @@ main:has(.board) { overflow: hidden; scrollbar-gutter: auto; }
 .board h1 { font-size: 21px; letter-spacing: -0.006em; }
 .board .head p { font-size: 14px; }
 .board .head > div:first-child { flex: 1 1 320px; }
+.board .fresh .icon { color: var(--accent); }
 .board iframe { flex: 1; width: 100%; border: 0; border-top: 1px solid var(--line); background: var(--desk); }
 .board .note { margin: 0 32px 14px; }
 .switch { display: inline-flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 9px; cursor: pointer; }

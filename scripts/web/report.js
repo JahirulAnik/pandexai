@@ -3,7 +3,7 @@
 // chosen by rules, and every number comes from the report. The page only draws what this returns,
 // so all of it can be tested without a browser.
 
-const STEPS = { clean: "Cleaned", gather: "Combined", profile: "Quick look", analyze: "Analysis", calculate: "Calculation", validate: "Rule check", compare: "Comparison", anomalies: "Problem search" };
+const STEPS = { clean: "Cleaned", gather: "Combined", profile: "Quick look", analyze: "Analysis", calculate: "Calculation", validate: "Rule check", compare: "Comparison", anomalies: "Problem search", forecast: "Forecast", difference: "Test", influences: "Influences", customers: "Customers" };
 
 const count = (n, one, many = `${one}s`) => `${fmt.number(n)} ${n === 1 ? one : many}`;
 const quoted = name => `“${name}”`;
@@ -277,11 +277,13 @@ function explainAnalyze(report, entry) {
 }
 
 function explainCalculate(report, entry) {
-  const { conditions = [], rows_used: used, row_count: all, overall, groups, rows, grouped_by: names = [], measures = [] } = report;
+  const { conditions = [], rows_used: used, row_count: all, overall, groups, rows, grouped_by: names = [], measures = [], units = {} } = report;
+  // A key figure can have a unit of its own. Its name says what it is, so it isn't changed.
+  const exact = (label, n) => units[label] === "%" && n !== null ? fmt.percent(n * 100) : `${fmt.exact(n)}${units[label] && n !== null ? `\u00a0${units[label]}` : ""}`;
   const file = entry.files[0], options = entry.options || {}, notes = [], sections = [], where = conditions.map(c => c.condition);
   const isLowest = /lowest first$/.test(report.order || ""), isRanked = /(highest|lowest) first$/.test(report.order || "");
   // "with a total amount of 12", but "with 12 rows".
-  const amounts = (label, n) => label === "number of rows" ? count(n, "row") : `${/^[aeiou]/i.test(label) ? "an" : "a"} ${label} of ${fmt.exact(n)}`;
+  const amounts = (label, n) => label === "number of rows" ? count(n, "row") : `${/^[aeiou]/i.test(label) ? "an" : "a"} ${label} of ${exact(label, n)}`;
   const isPeriod = name => report.period && (name === report.period || name.startsWith(`${report.period} of `));
   const called = (name, value) => isPeriod(name) ? fmt.period(value) : value === "(blank)" ? value : quoted(value);
   const result = {
@@ -313,8 +315,8 @@ function explainCalculate(report, entry) {
   const [label, value] = Object.entries(overall)[0];
   if (!groups) {
     result.headline = value === null ? `There is no ${label}, because all the values are missing.`
-      : label !== "number of rows" ? `The ${label} is ${fmt.exact(value)}.` : where.length ? `${capital(count(value, "row"))} ${value === 1 ? "meets" : "meet"} ${where.length > 1 ? "all conditions" : "the condition"}.` : `The file has ${count(value, "row")}.`;
-    if (Object.keys(overall).length > 1) sections.push({ title: "The result", table: { head: [{ label: "What" }, ...right("Value")], rows: Object.entries(overall).map(([name, n]) => [{ text: capital(name), strong: true }, fmt.exact(n)]) } });
+      : label !== "number of rows" ? `The ${label} is ${exact(label, value)}.` : where.length ? `${capital(count(value, "row"))} ${value === 1 ? "meets" : "meet"} ${where.length > 1 ? "all conditions" : "the condition"}.` : `The file has ${count(value, "row")}.`;
+    if (Object.keys(overall).length > 1) sections.push({ title: "The result", table: { head: [{ label: "What" }, ...right("Value")], rows: Object.entries(overall).map(([name, n]) => [{ text: capital(name), strong: true }, exact(name, n)]) } });
     return result;
   }
 
@@ -327,7 +329,7 @@ function explainCalculate(report, entry) {
   const latest = report.latest_complete;
   if (latest) {
     const change = latest.percent_change;
-    result.detail += ` ${capital(fmt.period(latest.period))} had ${amounts(first, latest.value)}${change === null ? `, after ${fmt.exact(latest.value_before)} in ${fmt.period(latest.period_before)}` : change ? `, ${fmt.percent(Math.abs(change))} ${change > 0 ? "more" : "less"} than ${fmt.period(latest.period_before)}` : `, the same as ${fmt.period(latest.period_before)}`}.`;
+    result.detail += ` ${capital(fmt.period(latest.period))} had ${amounts(first, latest.value)}${change === null ? `, after ${exact(first, latest.value_before)} in ${fmt.period(latest.period_before)}` : change ? `, ${fmt.percent(Math.abs(change))} ${change > 0 ? "more" : "less"} than ${fmt.period(latest.period_before)}` : `, the same as ${fmt.period(latest.period_before)}`}.`;
   }
   if (report.incomplete_periods) notes.push({ tone: "warn", text: `${capital(joined(report.incomplete_periods.map(fmt.period)))} ${report.incomplete_periods.length === 1 ? "is" : "are"} only partly in the file, so the numbers there are too low.` });
   if (report.rows_without_a_date) notes.push({ tone: "warn", text: `${count(report.rows_without_a_date, "row")} without a date ${report.rows_without_a_date === 1 ? "is" : "are"} left out.` });
@@ -339,17 +341,135 @@ function explainCalculate(report, entry) {
     const down = [...new Set(groups.map(g => g[names[0]]))], at = new Map(groups.map(g => [JSON.stringify([g[names[0]], g[names[1]]]), g[first]]));
     sections.push({ title, table: {
       head: [{ label: capital(names[0]) }, ...right(...across.map(v => isPeriod(names[1]) ? capital(fmt.period(v)) : v))],
-      rows: down.map(d => [{ text: isPeriod(names[0]) ? capital(fmt.period(d)) : d, strong: true }, ...across.map(a => { const n = at.get(JSON.stringify([d, a])); return n === undefined || n === null ? { text: "", tone: "quiet" } : fmt.exact(n); })]),
+      rows: down.map(d => [{ text: isPeriod(names[0]) ? capital(fmt.period(d)) : d, strong: true }, ...across.map(a => { const n = at.get(JSON.stringify([d, a])); return n === undefined || n === null ? { text: "", tone: "quiet" } : exact(first, n); })]),
     } });
   } else {
     const share = "percent of all" in groups[0], listed = groups.length + (report.groups_not_listed || 0);
     sections.push({ title, text: report.groups_not_listed ? `${isRanked ? "The first" : "The newest"} ${groups.length} of ${fmt.number(listed)}.` : null, table: {
       head: [...names.map(name => ({ label: capital(name) })), ...right(...measures.map(capital), ...(share ? ["Share"] : []))],
-      rows: groups.map(g => [...names.map((name, i) => ({ text: isPeriod(name) ? capital(fmt.period(g[name])) : g[name], strong: i === 0 })), ...measures.map(m => fmt.exact(g[m])),
+      rows: groups.map(g => [...names.map((name, i) => ({ text: isPeriod(name) ? capital(fmt.period(g[name])) : g[name], strong: i === 0 })), ...measures.map(m => exact(m, g[m])),
         ...(share ? [{ text: fmt.percent(g["percent of all"] ?? 0), bar: (g["percent of all"] ?? 0) / 100 }] : [])]),
     } });
   }
   return result;
+}
+
+// A guess is written with as many digits as it deserves.
+function explainForecast(report, entry) {
+  const { what, per, forecast, together, steps, tried_out: tried, usual_course: course } = report, file = entry.files[0], notes = [], where = (report.conditions ?? []).map(c => c.condition);
+  const rough = n => { const size = 10 ** Math.max(0, Math.floor(Math.log10(Math.abs(n) || 1)) - 2); return Math.abs(n) < 100 ? Number(n.toPrecision(3)) : Math.round(n / size) * size; };
+  const say = n => report.unit === "%" ? fmt.percent(n * 100) : `${fmt.exact(rough(n))}${report.unit ? `\u00a0${report.unit}` : ""}`, span = steps === 1 ? `the next ${per}` : `the next ${count(steps, per)}`, change = together?.percent_change;
+  const headline = !together ? `${capital(what)} for ${span}.` : `${capital(together.is === "total" ? what : `${/^average/.test(what) ? "" : "average "}${what}`)}: about ${say(together.value)} in ${span}${change === null || Math.abs(change) < 1 ? "" : `, ${fmt.percent(Math.abs(change))} ${change > 0 ? "more" : "less"} than ${together.compared_with}`}.`;
+  if (tried) {
+    const off = tried.percent_off, simple = tried.percent_off_if_simply_the_same_as_before;
+    notes.push({ tone: off > 30 || off > simple ? "warn" : "info", text: `Tried out on the past: with ${tried.times === 1 ? "one hidden stretch" : `${tried.times} hidden stretches`} of ${count(tried.periods_each, per)}, the guess was off by ${fmt.percent(off)}. ${off <= simple ? `Simply taking the same as before would have been off by ${fmt.percent(simple)}.` : `Simply taking the same as before would have been better, off by ${fmt.percent(simple)}, so don't rely on this forecast.`}` });
+  }
+  if (report.too_short_for_a_season) notes.push({ tone: "warn", text: `There are only ${count(report.finished_periods, `finished ${per}`)}. Whether some times of the year are always stronger can't be seen from that yet.` });
+  if (report.rows_without_a_date) notes.push({ tone: "warn", text: `${count(report.rows_without_a_date, "row")} without a date ${report.rows_without_a_date === 1 ? "is" : "are"} left out.` });
+  const at = p => capital(fmt.period(p));
+  return {
+    headline, detail: `${where.length ? `Only rows where ${joined(where)}. ` : ""}From ${count(report.finished_periods, `finished ${per}`)}. ${report.season_found ? `The usual course of the ${per === "day" ? "week" : "year"} is part of it.` : `No usual course of a ${per === "day" ? "week" : "year"} was found.`} It goes on the way it went until now, and knows nothing of what you plan.`,
+    notes, sections: [
+      ...(report.page_file ? [{ title: "How it goes on", page: report.page_file }] : []),
+      { title: "The coming periods", text: "In about 8 of 10 cases the real number lies between low and high.", table: { head: [{ label: capital(per) }, ...right("Forecast", "Low", "High")], rows: forecast.map(f => [{ text: `${at(f.period)}${f.period === report.unfinished ? ", which isn't over yet" : ""}`, strong: true }, say(f.value), { text: say(f.low), tone: "quiet" }, { text: say(f.high), tone: "quiet" }]) } },
+      ...(course.length ? [{ title: per === "day" ? "The usual week" : "The usual year", text: "How far each one usually is above or below the average.", table: { head: [{ label: per === "day" ? "Weekday" : capital(per) }, ...right("Compared with the average")], rows: course.map(c => [{ text: c.when, strong: true }, { text: fmt.percent(c.percent, true), tone: "change" }]) } }] : []),
+    ],
+    files: [[report.forecast_file, "The numbers and a chart you can change in Excel"], [report.page_file, "The chart as a page, to filter and to pass on"]],
+    next: [{ tool: "dashboard", file, label: "Follow it in a dashboard" }],
+  };
+}
+
+const onlyWhere = report => report.conditions?.length ? `Only rows where ${joined(report.conditions.map(c => c.condition))}. ` : "";
+// A chance of 0.0013 says little to most people. "In 1 of 770 cases" does.
+const byChance = chance => chance < 0.001 ? "in less than 1 of 1,000 cases" : chance < 0.15 ? `in about 1 of ${fmt.number(Math.round(1 / chance))} cases` : `in ${fmt.percent(chance * 100)} of all cases`;
+const VERDICTS = { real: { text: "Real", tone: "good" }, probably: { text: "Probably real", tone: "good" }, open: { text: "Not clear yet", tone: "quiet" }, chance: { text: "Looks like chance", tone: "quiet" } };
+
+function explainDifference(report, entry) {
+  const { what, between, compares, groups, pairs, overall, value } = report, file = entry.files[0], notes = [], isShare = compares === "shares";
+  const name = isShare ? `share of ${quoted(value === "1" || /^(yes|true)$/i.test(value) ? what : value)}` : `average ${quoted(what)}`, say = n => isShare ? fmt.percent(n * 100) : fmt.number(n), more = n => isShare ? `${fmt.number(Math.abs(n) * 100, 1)} points` : fmt.number(Math.abs(n));
+  const next = [{ tool: "influences", file, label: "Find out what influences it" }, { tool: "dashboard", file, label: "Make a dashboard" }], files = [[report.difference_file, "All groups and pairs"]];
+  if (report.groups_too_small) notes.push({ tone: "info", text: `${joined(report.groups_too_small.slice(0, 6).map(quoted))} ${report.groups_too_small.length === 1 ? "has" : "have"} too few rows to say anything and ${report.groups_too_small.length === 1 ? "is" : "are"} left out.` });
+  if (report.groups_not_compared) notes.push({ tone: "info", text: `Only the 12 biggest groups are compared. ${fmt.number(report.groups_not_compared)} more are left out.` });
+  if (report.rows_without_a_group) notes.push({ tone: "info", text: `${count(report.rows_without_a_group, "row")} without ${quoted(between)} ${report.rows_without_a_group === 1 ? "is" : "are"} left out.` });
+  if (compares === "mix") {
+    const real = ["real", "probably"].includes(overall.says);
+    if (report.too_few_rows) notes.push({ tone: "warn", text: "Some of the numbers are very small, so take this with care." });
+    return {
+      headline: real ? `${capital(quoted(what))} is different in the groups of ${quoted(between)}.` : `${capital(quoted(what))} is about the same in all groups of ${quoted(between)}.`, detail: `${onlyWhere(report)}Differences like these come up by chance ${byChance(overall.chance)}${real ? "." : ", so they don't say much."}`, notes, files, next,
+      sections: [{ title: `${capital(what)} in each group`, text: "How big the share of each value is.", table: { head: [{ label: capital(between) }, ...right("Rows", ...report.values)], rows: groups.map(g => [{ text: g.group, strong: true }, fmt.number(g.rows), ...report.values.map(v => ({ text: fmt.percent(g[v] * 100), heat: g[v] }))]) } }],
+    };
+  }
+  // Of several groups, the highest one against the one that is furthest below it.
+  const best = groups[0], real = pairs.filter(p => ["real", "probably"].includes(p.says)), all = groups.length, top = real.filter(p => p.higher === best.group).sort((a, b) => b.difference - a.difference)[0] ?? pairs[0];
+  const headline = !real.length ? overall.says === "chance" || overall.says === "open" ? `${overall.says === "open" ? "It isn't clear yet whether the groups differ" : "The groups don't really differ"}: the ${name} is about the same everywhere.` : `The groups differ, but no two of them clearly.`
+    : all === 2 ? `The ${name} is higher for ${quoted(top.higher)} than for ${quoted(top.lower)}, and that is ${top.says === "real" ? "" : "probably "}real.` : `The ${name} differs between the groups. ${capital(quoted(best.group))} has the highest.`;
+  if (top.by_rank_says) notes.push({ tone: "warn", text: `${["real", "probably"].includes(top.says) ? "A few very big or small values decide this. Going only by which values are higher, it looks more like chance" : "A few very big or small values hide something here. Going only by which values are higher, the groups do differ"}. Look at the highest values before you rely on it.` });
+  const open = pairs.find(p => p.rows_needed_in_each);
+  if (!real.length && open) notes.push({ tone: "info", text: `If the difference between ${quoted(open.higher)} and ${quoted(open.lower)} is as big as it looks, it would take about ${fmt.number(open.rows_needed_in_each)} rows in each group to see it.` });
+  const ends = groups.flatMap(g => [g.low, g.high]), low = Math.min(...ends), wide = Math.max(...ends) - low || 1;
+  return {
+    headline, notes, files, next,
+    detail: `${onlyWhere(report)}${capital(quoted(top.higher))} has ${say(groups.find(g => g.group === top.higher)[isShare ? "share" : "average"])} and ${quoted(top.lower)} ${say(groups.find(g => g.group === top.lower)[isShare ? "share" : "average"])}, a difference of ${more(top.difference)}. One this big comes up by chance ${byChance(top.chance)}. The real one is most likely between ${more(Math.max(top.low, 0))} and ${more(top.high)}.`,
+    sections: [
+      { title: "The groups", text: "The dot is what the file says. The bar shows where the real number lies in 95 of 100 cases: the more rows, the shorter it is.", table: { head: [{ label: capital(between) }, ...right("Rows", isShare ? "Share" : "Average", "Most likely between"), ...(isShare ? [] : right("The middle value"))],
+        rows: groups.map(g => { const at = isShare ? g.share : g.average; return [{ text: g.group, strong: true }, fmt.number(g.rows), { text: say(at), strong: true }, { text: `${say(g.low)} and ${say(g.high)}`, range: [(g.low - low) / wide, (at - low) / wide, (g.high - low) / wide] }, ...(isShare ? [] : [fmt.number(g.middle)])]; }) } },
+      { title: all === 2 ? "The difference" : "Each against each", text: all > 3 ? "Whoever compares many pairs finds one that differs by chance. That is taken into account here." : null, table: { head: [{ label: "Higher" }, { label: "Lower" }, ...right("Difference"), { label: "By chance" }, { label: "What it means" }],
+        rows: pairs.slice(0, 30).map(p => [{ text: p.higher, strong: true }, p.lower, `${more(p.difference)}${p.percent ? ` (${fmt.percent(p.percent)})` : ""}`, byChance(p.chance).replace(/^in /, ""), VERDICTS[p.says]]) } },
+    ],
+  };
+}
+
+function explainInfluences(report, entry) {
+  const { what, explained_percent: whole, tried_out_percent: tried, influences, segments } = report, file = entry.files[0], isShare = report.is === "share", notes = [], [top] = influences;
+  const name = isShare ? report.value === "1" || /^(yes|true)$/i.test(report.value) ? quoted(what) : quoted(report.value) : quoted(what), say = n => isShare ? fmt.percent(n * 100) : fmt.number(n), step = n => isShare ? `${n > 0 ? "+" : ""}${fmt.number(n * 100, 1)} points` : fmt.signed(n);
+  const how = e => {
+    if (e.kind === "category") { const [high, low] = [e.values[0], e.values.at(-1)]; return `Highest with ${quoted(high.value)} (${step(high.effect)}), lowest with ${quoted(low.value)} (${step(low.effect)})`; }
+    if (/middle/.test(e.direction)) return `${e.direction === "best in the middle" ? "Highest" : "Lowest"} around ${fmt.number(e.turns_at)}`;
+    return `${e.direction === "up" ? "Rises" : "Falls"} with it: ${step(e.effect)} from ${fmt.number(e.from)} to ${fmt.number(e.to)}`;
+  };
+  if (tried < whole - 12) notes.push({ tone: "warn", text: `On rows that it hadn't seen, it only explained ${fmt.percent(tried)}. A part of what you see here is probably chance, so more rows would help.` });
+  const twins = (report.columns_left_out ?? []).filter(c => /nearly the same/.test(c.why)), rest = (report.columns_left_out ?? []).filter(c => !twins.includes(c));
+  if (twins.length) notes.push({ tone: "info", text: `${joined(twins.map(c => quoted(c.column)))} ${twins.length === 1 ? "is" : "are"} left out, because ${twins.length === 1 ? "it goes" : "they go"} hand in hand with ${quoted(what)}. Probably one is calculated from the other.` });
+  notes.push({ tone: "info", text: "This shows what goes together. Whether one thing causes the other, numbers alone can't say." });
+  const where = s => s.conditions.map(c => c.is !== undefined ? `${quoted(c.column)} is ${c.not ? "not " : ""}${c.is}` : `${quoted(c.column)} is ${c.not ? "at most" : "above"} ${fmt.number(c.above)}`), clear = influences.filter(e => ["real", "probably"].includes(e.says));
+  const groups = segments.length > 1 ? segments.length > 5 ? [...segments.slice(0, 3), ...segments.slice(-2)] : segments : [];
+  return {
+    headline: whole < 5 || !clear.length ? `Nothing in this file really explains ${name}.` : `${capital(quoted(top.column))} has the biggest influence on ${name}${clear[1] && clear[1].percent > top.percent * 0.5 && clear[1] !== top ? `, then ${quoted(clear[1].column)}` : ""}.`,
+    detail: `${onlyWhere(report)}All columns together explain ${fmt.percent(whole)} of the differences. ${whole > 90 ? "Nearly everything is in this file." : `The other ${fmt.percent(100 - whole)} come from things that aren't in it.`} On average it is ${say(report.average)}.`, notes,
+    sections: [
+      { title: "How much each one explains", text: "Two columns that say the same share what they explain. So these parts add up.", table: { head: [{ label: "Column" }, ...right("Explains", "On its own"), { label: "How" }],
+        rows: influences.map(e => [{ text: e.column, strong: true }, { text: fmt.percent(e.percent), bar: Math.min(1, e.percent / Math.max(whole, 1)) }, { text: fmt.percent(e.alone_percent), tone: "quiet" }, clear.includes(e) ? how(e) : { text: "Can't be told from chance", tone: "quiet" }]) } },
+      ...(groups.length ? [{ title: "Where it is highest and lowest", table: { head: [{ label: "Rows where" }, ...right("Rows", isShare ? "Share" : "Average")], rows: groups.map(s => [{ text: capital(joined(where(s))), strong: true }, fmt.number(s.rows), { text: say(s.average), bar: isShare ? s.average : Math.max(0, s.average) / Math.max(...groups.map(g => Math.abs(g.average)), 1e-9) }]) } }] : []),
+      ...clear.filter(e => e.kind === "category").slice(0, 3).map(e => ({ title: capital(e.column), text: "The last column is what is left if everything else were the same.", table: { head: [{ label: capital(e.column) }, ...right("Rows", isShare ? "Share" : "Average", "Its own effect")], rows: e.values.map(v => [{ text: v.value, strong: true }, fmt.number(v.rows), say(v.average), { text: step(v.effect), tone: "change" }]) } })),
+      ...(rest.length ? [{ title: "Not looked at", table: { head: [{ label: "Column" }, { label: "Why" }], rows: rest.map(c => [{ text: c.column, strong: true }, capital(c.why)]) } }] : []),
+    ],
+    files: [[report.influences_file, "Everything as a workbook"]], next: [...(clear.find(e => e.kind === "category") ? [{ tool: "difference", file, label: "Test a difference" }] : []), { tool: "dashboard", file, label: "Make a dashboard" }],
+  };
+}
+
+function explainCustomers(report, entry) {
+  const { came_back: back, groups, silent_after_days: limit, best_customers: best, silent_best: silent, cohorts, customers_80: few, products_80: products } = report, file = entry.files[0], notes = [], sales = Boolean(report.amount_column), worth = sales ? "sales" : "purchases";
+  const NAMES = {
+    best: ["Best customers", `The fifth with the most ${worth}, and they bought in the last ${limit} days`], "best but silent": ["Best, but silent", `As good, but nothing for more than ${limit} days`], regular: ["Regulars", "Three purchases or more, and still coming"], "regular but silent": ["Regulars, but silent", `Three purchases or more, but nothing for more than ${limit} days`],
+    new: ["New", `The first purchase was in the last ${limit} days`], occasional: ["Now and then", "Two purchases"], once: ["Bought once", `One purchase, more than ${limit} days ago`],
+  };
+  if (report.rows_without_customer_or_date) notes.push({ tone: "warn", text: `${count(report.rows_without_customer_or_date, "row")} without a customer or a date ${report.rows_without_customer_or_date === 1 ? "is" : "are"} left out.` });
+  if (silent.length) notes.push({ tone: "warn", text: `${count(silent.length, "good customer")} ${silent.length === 1 ? "has" : "have"} become silent. They are worth a call.` });
+  const listed = some => some.map(c => [{ text: c.customer, strong: true }, { text: fmt.number(c.sales), bar: c.percent / Math.max(...some.map(o => o.percent ?? 0), 0.1) }, fmt.number(c.purchases), fmt.period(c.last), fmt.number(c.days_silent)]), heads = [{ label: "Customer" }, ...right(capital(worth), "Purchases"), { label: "Last purchase" }, ...right("Days ago")];
+  const unit = cohorts?.unit, later = cohorts ? Math.max(...cohorts.rows.map(r => r.percent_later.filter(p => p !== null).length)) : 0, highest = cohorts ? Math.max(...cohorts.rows.flatMap(r => r.percent_later.map(p => p ?? 0)), 1) : 1;
+  const eighty = (f, one) => `${f.few} of ${count(f.all, one)} (${fmt.percent(f.percent)})`;
+  return {
+    headline: `${fmt.percent(back.percent)} of your customers came back${back.percent_of_sales !== null && back.percent < 100 ? `, and they bring ${fmt.percent(back.percent_of_sales)} of the ${worth}` : ""}.`,
+    detail: `${onlyWhere(report)}${capital(count(report.customers, "customer"))} with ${count(report.purchases, "purchase")} until ${fmt.period(report.until)}.${back.usual_days_between ? ` Usually ${count(back.usual_days_between, "day")} lie between two purchases, so whoever is silent for more than ${fmt.number(limit)} days stands out.` : ""}`, notes,
+    sections: [
+      { title: "Your customers in groups", table: { head: [{ label: "Group" }, ...right("Customers", `Share of the ${worth}`), { label: "Who that is" }], rows: groups.map(g => [{ text: NAMES[g.group][0], strong: true }, fmt.number(g.customers), { text: fmt.percent(g.percent_of_sales ?? 0), bar: (g.percent_of_sales ?? 0) / 100 }, NAMES[g.group][1]]) } },
+      ...(silent.length ? [{ title: "Good customers who have become silent", table: { head: heads, rows: listed(silent.slice(0, 15)) } }] : []),
+      { title: "The best customers", table: { head: heads, rows: listed(best.slice(0, 10)) } },
+      ...(cohorts ? [{ title: "Who comes back", text: `Everybody who bought for the first time in the same ${unit}, and how many of them bought again later. The darker, the more.`, table: { head: [{ label: "First purchase" }, ...right("Customers", ...Array.from({ length: later }, (_, i) => i ? String(i + 1) : `1 ${unit} later`))], rows: cohorts.rows.map(r => [{ text: capital(fmt.period(r.first)), strong: true }, fmt.number(r.customers), ...Array.from({ length: later }, (_, i) => r.percent_later[i] === null || r.percent_later[i] === undefined ? { text: "" } : { text: fmt.percent(r.percent_later[i]), heat: r.percent_later[i] / highest })]) } }] : []),
+      ...(few || products ? [{ title: `What brings 80% of the ${worth}`, text: `${few ? `${eighty(few, "customer")}${products ? `, and ${eighty(products, "product")}` : ""} bring 80%.` : ""} A brings the first 80%, B the next 15%, and C the rest.`, table: products ? { head: [{ label: capital(report.product_column) }, ...right(capital(worth), "Share", "Together"), { label: "Class" }], rows: report.products.slice(0, 20).map(p => [{ text: p.product, strong: true }, fmt.number(p.sales), { text: fmt.percent(p.percent), bar: p.percent / Math.max(report.products[0].percent, 0.1) }, { text: fmt.percent(p.percent_so_far), tone: "quiet" }, p.class]) } : null }] : []),
+    ],
+    files: [[report.customers_file, "Every customer with their group, for calling or writing to them"]], next: [{ tool: "forecast", file, label: "See how it goes on" }, { tool: "dashboard", file, label: "Make a dashboard" }],
+  };
 }
 
 function explainValidate(report) {
@@ -494,7 +614,7 @@ function explainAnomalies(report, entry) {
   };
 }
 
-const EXPLAIN = { clean: explainClean, gather: explainGather, profile: explainProfile, analyze: explainAnalyze, calculate: explainCalculate, validate: explainValidate, compare: explainCompare, anomalies: explainAnomalies };
+const EXPLAIN = { clean: explainClean, gather: explainGather, profile: explainProfile, analyze: explainAnalyze, calculate: explainCalculate, validate: explainValidate, compare: explainCompare, anomalies: explainAnomalies, forecast: explainForecast, difference: explainDifference, influences: explainInfluences, customers: explainCustomers };
 
 function explain(entry, language = "en") {
   fmt = formatter(language);

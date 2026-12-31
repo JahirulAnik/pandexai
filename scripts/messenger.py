@@ -26,6 +26,8 @@ $xml.LoadXml($env:PANDEXAI_MESSAGE)
 $notifier.Show((New-Object Windows.UI.Notifications.ToastNotification $xml))
 """
 TURNED_OFF = 3
+OFFICE = "application/vnd.openxmlformats-officedocument."
+KINDS_OF_FILES = {".pdf": "application/pdf", ".pptx": f"{OFFICE}presentationml.presentation", ".docx": f"{OFFICE}wordprocessingml.document", ".xlsx": f"{OFFICE}spreadsheetml.sheet"}
 
 
 def on_this_computer(title, text, address=None):
@@ -64,12 +66,15 @@ def _plain(text):
     return re.sub(r"[\x00-\x08\x0b-\x1f]", " ", str(text))[:400]
 
 
-def by_mail(settings, secret, title, text):
-    """settings: {"host", "port", "user", "from", "to": [...]}. The connection is always encrypted, except to
-    this computer itself."""
+def by_mail(settings, secret, title, text, files=()):
+    """settings: {"host", "port", "user", "from", "to": [...]}. files are (name, content). The connection is
+    always encrypted, except to this computer itself."""
     message = EmailMessage()
     message["Subject"], message["From"], message["To"] = _one_line(title), settings["from"], ", ".join(settings["to"])
     message.set_content(text)
+    for name, content in files:
+        kind = KINDS_OF_FILES.get(os.path.splitext(name)[1].lower(), "application/octet-stream")
+        message.add_attachment(content, maintype=kind.split("/")[0], subtype=kind.split("/")[1], filename=name)
     host, port = settings["host"], int(settings.get("port") or 587)
     is_here = host in ("localhost", "127.0.0.1")
     try:
@@ -86,6 +91,9 @@ def by_mail(settings, secret, title, text):
         raise ValueError(f"{host} doesn't offer an encrypted connection on port {port}. Try 465 or 587.") from e
     except smtplib.SMTPRecipientsRefused as e:
         raise ValueError(f"{host} doesn't know the address {', '.join(e.recipients)}.") from e
+    except smtplib.SMTPResponseException as e:
+        too_big = e.smtp_code == 552
+        raise ValueError(f"{host} doesn't take mails of this size." if too_big else f"The mail couldn't be sent. {host} said: {' '.join(str(e.smtp_error).split())[:200]}") from e
     except (smtplib.SMTPException, OSError) as e:
         raise ValueError(f"The mail couldn't be sent. {host} said: {' '.join(str(e).split())[:200] or 'nothing'}") from e
 
