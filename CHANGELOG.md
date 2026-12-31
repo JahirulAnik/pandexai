@@ -3,7 +3,7 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.6.0] - 2027-01-01
 
 ### Added
 - Pivot tables, like in Excel. Drag columns to the lines, the top or the filters, open and close groups,
