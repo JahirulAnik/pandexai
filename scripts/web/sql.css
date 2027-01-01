@@ -1,7 +1,7 @@
 /* Worksheets for SQL: a shelf with the tables, the question on a sheet of its own, the answer on paper. */
 main:has(.bench) { overflow: hidden; scrollbar-gutter: auto; }
 .bench { display: grid; grid-template-columns: 248px minmax(0, 1fr); height: 100%; }
-.shelf { display: flex; flex-direction: column; gap: 2px; min-height: 0; padding: 18px 10px 24px 14px; overflow: auto; border-right: 1px solid var(--line); scrollbar-width: thin; scrollbar-color: var(--control) transparent; }
+.shelf { display: flex; flex-direction: column; gap: 2px; min-height: 0; padding: 18px 10px 24px 14px; overflow: auto; border-right: 1px solid var(--line); }
 .shelf > input { margin-bottom: 8px; }
 .shelf .hint { padding: 4px 8px; }
 .switcher { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; flex: none; margin-bottom: 12px; padding: 3px; border-radius: 10px; background: var(--press); }
@@ -38,7 +38,7 @@ main:has(.bench) { overflow: hidden; scrollbar-gutter: auto; }
 
 .asker { min-width: 0; border-radius: 12px; background: var(--paper); box-shadow: var(--lift); }
 .asker:has(textarea:focus-visible) { box-shadow: 0 0 0 1.5px var(--control), var(--lift); }
-.code { display: grid; grid-template-columns: auto minmax(0, 1fr); height: 208px; min-height: 96px; max-height: 62dvh; overflow: auto; resize: vertical; border-radius: 12px 12px 0 0; padding: 12px 0; font: 400 14px/22px ui-monospace, "Cascadia Mono", "Cascadia Code", Consolas, monospace; scrollbar-width: thin; scrollbar-color: var(--control) transparent; }
+.code { display: grid; grid-template-columns: auto minmax(0, 1fr); height: 208px; min-height: 96px; max-height: 62dvh; overflow: auto; resize: vertical; border-radius: 12px 12px 0 0; padding: 12px 0; font: 400 14px/22px ui-monospace, "Cascadia Mono", "Cascadia Code", Consolas, monospace; }
 .code pre { margin: 0; font: inherit; }
 .lines { position: sticky; left: 0; z-index: 1; min-width: 46px; padding: 0 12px 0 14px; background: var(--paper); color: var(--ink-3); font-variant-numeric: tabular-nums; text-align: right; user-select: none; }
 .field-of-code { display: grid; min-width: 100%; width: max-content; min-height: 100%; }

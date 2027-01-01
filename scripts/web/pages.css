@@ -41,7 +41,7 @@ textarea.formula { width: 100%; padding: 9px 11px; font: 400 14px/1.5 ui-monospa
 .then { min-height: 420px; transition: opacity 160ms; }
 .then.later { opacity: 0.55; }
 .then .getting { padding: 30px 16px; color: var(--ink-3); }
-.times { display: grid; gap: 2px; max-height: 46dvh; margin: 0 -10px; overflow: auto; scrollbar-width: thin; }
+.times { display: grid; gap: 2px; max-height: 46dvh; margin: 0 -10px; overflow: auto; }
 .times button { display: grid; gap: 1px; width: 100%; padding: 8px 10px; border: 0; border-radius: 9px; background: none; text-align: left; cursor: pointer; }
 .times button:disabled { cursor: default; }
 .times button[aria-pressed="true"] { background: var(--press); }

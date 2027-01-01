@@ -2180,7 +2180,8 @@ if (typeof document !== "undefined") (() => {
   document.body.classList.toggle("with-filters", Boolean(data.pivot));
   if (!framed && page("footer")) page("footer").textContent = `Made with PandexAI from ${data.rowCount.toLocaleString()} rows of ${data.source}. Everything is in this file: it works without internet and sends nothing anywhere.`;
   render();
-  let width = innerWidth;
-  addEventListener("resize", () => { if (innerWidth !== width) { width = innerWidth; render(); } });
+  // Once, when the width stands still again. While the window is being pulled, nobody reads the charts.
+  let width = innerWidth, settling = 0;
+  addEventListener("resize", () => { clearTimeout(settling); settling = setTimeout(() => { if (innerWidth !== width) { width = innerWidth; render(); } }, 110); });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
 })();

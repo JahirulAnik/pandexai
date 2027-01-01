@@ -1,5 +1,5 @@
 /* Linked tables: sheets of paper on a dark desk, with threads from hole to hole. */
-.canvas { position: relative; min-height: 420px; max-height: calc(100dvh - 136px); border-radius: 18px; background: var(--side); scrollbar-color: var(--on-side-2) transparent; }
+.canvas { position: relative; min-height: 420px; max-height: calc(100dvh - 136px); border-radius: 18px; background: var(--side); --knob: color-mix(in oklch, var(--on-side) 36%, transparent); --knob-2: var(--on-side-2); }
 .canvas .area { position: relative; min-width: 100%; }
 .canvas svg { position: absolute; inset: 0; overflow: visible; }
 .canvas .loose { position: absolute; left: 28px; color: var(--on-side-2); font-size: 13px; font-weight: 500; }

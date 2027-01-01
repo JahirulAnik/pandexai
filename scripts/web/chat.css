@@ -1,7 +1,7 @@
 /* The chat is one long strip of the same paper that the results are printed on. What the person
    asked stands on a green band, the answers on white. */
-body.chatting { grid-template-columns: 272px minmax(0, 1fr) 404px; }
-body.chatting .toast { left: calc(50% - 66px); max-width: min(560px, calc(100vw - 720px)); }
+body.chatting { grid-template-columns: var(--bar) minmax(0, 1fr) 404px; }
+body.chatting .toast { left: calc(50% + (var(--bar) - 404px) / 2); max-width: min(560px, calc(100vw - 720px)); }
 .chat { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--paper); animation: arrive 180ms cubic-bezier(0.16, 1, 0.3, 1); }
 @keyframes arrive { from { opacity: 0; transform: translateX(14px); } }
 
@@ -14,7 +14,7 @@ body.chatting .toast { left: calc(50% - 66px); max-width: min(560px, calc(100vw 
 .chat .iconly .icon { width: 19px; height: 19px; }
 @media (hover: hover) { .chat .ai:hover { background: var(--press); color: var(--ink); } }
 
-.talk { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--control) transparent; }
+.talk { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .talk:focus-visible { outline-offset: -3px; }
 .strip { position: relative; display: flex; flex-direction: column; min-height: 100%; padding: 0 24px 22px; }
 .strip::before, .strip::after {
@@ -117,7 +117,7 @@ button.step:focus-visible .icon:last-child { opacity: 1; }
 
 /* Next to a narrow page there is no room for a third column, so it lies on top. */
 @media (max-width: 1180px) {
-  body.chatting { grid-template-columns: 272px minmax(0, 1fr); }
+  body.chatting { grid-template-columns: var(--bar) minmax(0, 1fr); }
   body.chatting .toast { bottom: 128px; left: auto; right: 24px; max-width: 356px; transform: none; }
   .chat { position: fixed; inset: 0 0 0 auto; z-index: 4; width: 404px; box-shadow: 0 0 60px -12px oklch(0.2 0.04 190 / 0.45); }
 }

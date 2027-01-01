@@ -5,7 +5,7 @@
 .remarks h2 { font-size: 16px; }
 .remarks .close { width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--ink-2); font-size: 20px; line-height: 1; cursor: pointer; }
 .remarks .close:hover { background: var(--press); }
-.said { flex: 1; min-height: 0; padding: 0 18px 14px; overflow: auto; scrollbar-width: thin; }
+.said { flex: 1; min-height: 0; padding: 0 18px 14px; overflow: auto; }
 .said ul { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .said li { padding: 11px 13px 9px; border-radius: 10px; background: var(--band); }
 .said li header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px; }

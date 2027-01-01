@@ -36,6 +36,7 @@
     warn: "M10 3.250 17.500 16.250h-15zM10 8v4M10 14.200v.1", bad: "M10 3.250 17.500 16.250h-15zM10 8v4M10 14.200v.1", info: "M10 2.750a7.250 7.250 0 1 0 0 14.500 7.250 7.250 0 0 0 0-14.500zM10 9v4.500M10 6.500v.1",
     good: "M4 10.500l4 4 8-9", lock: "M5 9h10v7.500H5zM7 9V6.500a3 3 0 0 1 6 0V9", window: "M8 4.500H4.250v11.250H15.500V12M11 3.750h5.250V9M16 4l-7 7", print: "M6 7V3.250h8V7M6 14H3.250V7h13.500v7H14M6 11.500h8v5.250H6z",
     ask: "M3.250 4.250h13.500v9.250H9.750L6.250 16.750V13.500h-3zM6.750 7.500h6.500M6.750 10.250h4", send: "M10 16V4.500M5.250 9.250 10 4.500l4.750 4.750", stop: "M6 6h8v8H6z",
+    fold: "M3.250 4.250h13.500v11.500H3.250zM7.750 4.250v11.500M13.250 8l-2 2 2 2", unfold: "M3.250 4.250h13.500v11.500H3.250zM7.750 4.250v11.500M11.250 8l2 2-2 2",
     python: "M7 6 3 10l4 4M13 6l4 4-4 4M11.250 4.500l-2.500 11", up: "M10 16V4.500M5.250 9.250 10 4.500l4.750 4.750", down: "M10 4v11.500M5.250 10.750 10 15.500l4.750-4.750",
     edit: "M12.500 4.250l3.250 3.250L7 16.250H3.750V13zM10.750 6 14 9.250",
     menu: "M3.500 6h13M3.500 10h13M3.500 14h13",
@@ -233,6 +234,23 @@
     return { name, value };
   }
 
+  // Whoever has not chosen gets the folded bar in a small window, where it would take a third of the room.
+  const roomy = matchMedia("(min-width: 1000px)");
+  let folded = null;
+  try { folded = localStorage.getItem("folded"); } catch { /* then it goes by the window */ }
+  const isFolded = () => folded ? folded === "yes" : !roomy.matches;
+  function foldKnob() {
+    const name = isFolded() ? "Keep this bar open" : "Fold this bar";
+    return h("button", { type: "button", class: "add fold", "aria-label": name, title: `${name} (Ctrl B)`, onclick: () => fold() }, icon(isFolded() ? "unfold" : "fold"));
+  }
+  function showFold() { document.body.classList.toggle("folded", isFolded()); page(".side .fold")?.replaceWith(foldKnob()); }
+  function fold(on = !isFolded()) {
+    folded = on ? "yes" : "no";
+    try { localStorage.setItem("folded", folded); } catch { /* it lasts until the page is closed */ }
+    page(".side").classList.toggle("away", on); // the mouse is still above it, but it was just sent away
+    showFold();
+  }
+
   function drawSide() {
     const { name, value } = where(), current = (kind, id) => (name === kind || name === "prepare" && kind === "file") && (id === undefined || split(value)[0] === id) ? "page" : null;
     const originals = app.files.filter(f => !f.steps.length), placed = new Set();
@@ -248,8 +266,10 @@
       alone.filter(f => f.name === name).forEach((f, i) => files.push(i ? entry("file", f.id, null, capital(steps(f)), null, "child") : entry("file", f.id, "sheet", label(f.id))));
     const { scrollTop } = page(".side");
     page(".side").replaceChildren(
-      h("button", { type: "button", class: "brand", onclick: () => go("home") }, h("img", { src: "/icon.svg", alt: "" }), "PandexAI"),
-      h("button", { type: "button", class: "add menu", "aria-label": "Menu", onclick: () => page(".side").classList.toggle("open") }, icon("menu")),
+      h("div", { class: "nameplate" },
+        // Without a mouse nothing can slide it out, so there the sign itself opens it.
+        h("button", { type: "button", class: "brand", title: "PandexAI", onclick: () => isFolded() && matchMedia("(min-width: 761px) and (hover: none)").matches ? fold(false) : go("home") }, h("img", { src: "/icon.svg", alt: "" }), h("span", { class: "name" }, "PandexAI")),
+        foldKnob(), h("button", { type: "button", class: "add menu", "aria-label": "Menu", onclick: () => page(".side").classList.toggle("open") }, icon("menu"))),
       h("section", {}, h("button", { type: "button", class: "entry ask", "aria-expanded": String(chat.isOpen()), title: "Ask or say what you want (Ctrl K)", onclick: () => { page(".side").classList.remove("open"); chat.toggle(); } }, icon("ask"), h("span", { class: "name" }, "Ask"))),
       h("section", {}, h("h2", {}, "Files", h("button", { type: "button", class: "add", "aria-label": "Add data", "aria-current": current("add"), title: "Add data", onclick: () => go("add") }, icon("plus"))),
         files.length ? files : h("p", { class: "empty" }, "Your lists and tables appear here.")),
@@ -918,6 +938,10 @@
 
   try { const saved = localStorage.getItem("theme"); if (saved) document.documentElement.dataset.theme = saved; } catch { /* the system's setting is used */ }
   addEventListener("hashchange", draw);
+  addEventListener("keydown", event => { if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "b") { event.preventDefault(); fold(); } });
+  page(".side").addEventListener("mouseleave", () => page(".side").classList.remove("away"));
+  roomy.addEventListener("change", showFold);
+  showFold();
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", greet);
   // Something may have been fetched by itself in the meantime.
   setInterval(attempt(async () => {

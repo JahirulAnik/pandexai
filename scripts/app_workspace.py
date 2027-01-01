@@ -1,5 +1,6 @@
 import base64
 import binascii
+import functools
 import hashlib
 import json
 import os
@@ -10,6 +11,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 from app_helper import Helper
 from discovery import BOOK_EXTENSIONS, DATA_EXTENSIONS, discover_data_files, discover_results, is_data_file, split_sheet
@@ -70,6 +72,13 @@ def _install(module):
         install(module)
     except ValueError as e:
         raise Problem(str(e)) from e
+
+
+@functools.lru_cache(maxsize=1)
+def page_mark():
+    """Changes with every new version of the page of a dashboard, so that those which were made before get it too."""
+    parts = [os.path.join(SCRIPTS, f"dashboard_page.{end}") for end in ("html", "css", "js")]
+    return hashlib.sha256(b"".join(Path(p).read_bytes() for p in parts)).hexdigest()[:12]
 
 
 def safe_name(name):
@@ -769,7 +778,7 @@ class Workspace:
     def _build_page(self, folder, info, line, name, run_id=None):
         logo = [f"--logo={os.path.join(folder, n)}" for n in os.listdir(folder) if n.startswith("logo.")]
         info["mark"], model = self.mark(info["file"]), self.links.around(info["file"], info.get("also", ()))
-        info["defined"] = self.defined()
+        info["defined"], info["page"] = self.defined(), page_mark()
         info.pop("model", None)
         if model:
             info["model"], info["marks"] = model, {t["file"]: self.mark(t["file"]) for t in model["tables"]}
@@ -839,7 +848,7 @@ class Workspace:
         """Whether a dashboard shows the newest numbers of its file, and of the ones that are linked with it."""
         model = self.links.around(info["file"], info.get("also", ()))
         marks = {info["file"]: info.get("mark"), **(info.get("marks", {}) if model else {})}
-        return model == info.get("model") and self.defined() == info.get("defined") and all(not self._outdated(f) and self.mark(f) == mark for f, mark in marks.items())
+        return model == info.get("model") and self.defined() == info.get("defined") and page_mark() == info.get("page") and all(not self._outdated(f) and self.mark(f) == mark for f, mark in marks.items())
 
     def change_dashboard(self, dashboard_id, charts, title=None, filters=None, run_id=None):
         """Gives a dashboard other charts and keeps the rest of it. Returns its description and the report."""

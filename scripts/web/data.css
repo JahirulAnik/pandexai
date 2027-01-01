@@ -29,7 +29,7 @@
 .chosen { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 9px 12px 10px; border-radius: 9px; background: var(--band); font-size: 14px; }
 .chosen span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .finder { display: grid; gap: 8px; }
-.found { display: grid; align-content: start; gap: 1px; max-height: 322px; margin-inline: -8px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--control) transparent; }
+.found { display: grid; align-content: start; gap: 1px; max-height: 322px; margin-inline: -8px; overflow: auto; }
 .found button { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 12px; padding: 7px 10px; border: 0; border-radius: 8px; background: none; text-align: left; cursor: pointer; }
 .found button b { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .found button small { overflow: hidden; max-width: 130px; color: var(--ink-3); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }

@@ -12,6 +12,7 @@ from io import BytesIO
 from urllib.parse import quote, urlencode
 
 import app_server
+import app_workspace
 import pandas as pd
 import pytest
 import startup
@@ -216,7 +217,7 @@ def test_colleagues_get_a_page_without_the_other_columns(workspace, tmp_path):
 
 def quick_page(self, folder, info, line, name, run_id=None):
     """Stands in for building a real page, which takes seconds and is tested elsewhere."""
-    info["mark"] = self.mark(info["file"])
+    info["mark"], info["page"] = self.mark(info["file"]), app_workspace.page_mark()
     with open(os.path.join(folder, name), "w") as f:
         f.write(f"<title>{info['title']}</title>" + ("only what is shown" if "--locked" in line else "Braund, Mr. Owen Harris"))
     return {"title": info["title"], "row_count": 891, "columns_in_the_page": ["Age"], "filters": [], "visuals": [{"visual": "number of rows"}]}
@@ -557,6 +558,15 @@ def test_a_result_that_gets_too_long_for_excel_is_still_followed(workspace, tmp_
     assert workspace.refresh_dashboard(board["id"])["file"] == "orders_cleaned_results/cleaned.xlsx"
 
 
+def test_a_new_version_of_the_page_reaches_older_dashboards(workspace, tmp_path, monkeypatch):
+    copy_data(tmp_path, "titanic")
+    made = workspace.make_dashboard("titanic.csv", "Passengers")
+    assert workspace.refresh_dashboard(made["id"])["built"] == workspace.refresh_dashboard(made["id"])["built"]
+    before = workspace.dashboard(made["id"])["built"]
+    monkeypatch.setattr(app_workspace, "page_mark", lambda: "a newer one")
+    assert workspace.refresh_dashboard(made["id"])["built"] != before
+
+
 def test_two_pages_do_not_style_the_same_thing():
     """All pages share one document. A class that two of them use for different things looks wrong on one of them."""
     shared = {"actions", "askline", "bar", "button", "column", "data", "desk", "failed", "form", "hello", "pair", "panel", "pulling", "sheet", "table", "tools", "under", "watched", "ways", "work"}
@@ -564,6 +574,8 @@ def test_two_pages_do_not_style_the_same_thing():
     for path in (SCRIPTS_DIR / "web").glob("*.css"):
         if not path.name.startswith(("team", "sign", "join", "closed")):
             styles = re.sub(r"/\*.*?\*/", "", path.read_text(encoding="utf-8"), flags=re.DOTALL)
+            while styles != (styles := re.sub(r"\([^()]*\)", "", styles)):  # what stands in :is(...) only narrows a rule
+                pass
             for name in re.findall(r"(?:^|[,{}])\s*\.([\w-]+)", styles):
                 where.setdefault(name, set()).add(path.name)
     assert {name for name, files in where.items() if len(files) > 1} <= shared
