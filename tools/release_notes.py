@@ -13,7 +13,7 @@ HOW_TO_GET_IT = """Run this in the folder with your files:
 npx pandexai@latest app
 ```
 
-For the Claude app, download `pandexai-for-claude.zip` below and add it as a plugin. What you need, and what has been tried so far, is in the [README](https://github.com/jahirulanik/pandexai#readme).
+For the Claude app, download `pandexai-for-claude.zip` below and add it as a plugin. What you need, and what has been tried so far, is in the [README](https://github.com/JahirulAnik/pandexai#readme).
 
 """
 

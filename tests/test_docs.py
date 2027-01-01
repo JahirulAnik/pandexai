@@ -37,3 +37,30 @@ def test_the_changelog_can_become_the_text_of_a_release():
     assert all(re.match(r"\s*([-*] |#|\w[\w ]*$|$)", line) for line in points.splitlines()), "a point goes on in a second line"
     with pytest.raises(SystemExit, match="nothing about 0.0.99"):
         tool.notes("0.0.99")
+
+
+def slug(heading):
+    """How GitHub names a heading, so that a link can lead to it."""
+    return re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-")
+
+
+@pytest.mark.parametrize("name", ["README.md", "CONTRIBUTING.md", "docs/app.md", "docs/commands.md", "docs/trust.md", "examples/README.md", "real_data/README.md"])
+def test_every_link_and_picture_leads_somewhere(name):
+    page = REPO_ROOT / name
+    text = re.sub(r"```.*?```", "", page.read_text(encoding="utf-8"), flags=re.DOTALL)
+    for link in re.findall(r"\]\(([^)\s]+)\)", text) + re.findall(r'(?:src|href)="([^"]+)"', text):
+        # The README also stands on npm, where only whole addresses work. They lead to files of this project.
+        own = re.match(r"https://(?:raw\.githubusercontent\.com/JahirulAnik/pandexai/main|github\.com/JahirulAnik/pandexai/blob/main)/(.+)", link)
+        if re.match(r"https?:|mailto:", link) and not own:
+            continue
+        path, _hash, heading = (own[1] if own else link).partition("#")
+        target = (REPO_ROOT / path if own else page.parent / path) if path else page
+        assert target.exists(), link
+        if heading:
+            headings = re.findall(r"^#+ (.+)$", re.sub(r"```.*?```", "", target.read_text(encoding="utf-8"), flags=re.DOTALL), re.MULTILINE)
+            assert heading in {slug(h) for h in headings}, link
+
+
+def test_the_pictures_of_the_readme_work_on_npm_too():
+    text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    assert all(src.startswith("https://") for src in re.findall(r'src="([^"]+)"', text)) and "](docs/" not in text and "[!" not in text.replace("[![", "")

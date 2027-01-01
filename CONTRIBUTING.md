@@ -102,6 +102,8 @@ scripts/
                            app.js is the window, chat.js the chat, data.js "Add data", talk.js the comments, and prepare.js,
                            sql.js, python.js, pivot.js, figures.js, links.js, alerts.js, mailings.js, versions.js and
                            sharing.js the pages with these names. team.*, join.html and sign-in*.html are for colleagues
+docs/                      the app page by page, all commands, why the numbers are right, and the pictures. The README
+                           only shows the most important things and also stands on npm, so its links are whole addresses
 claude/                    what is different in the plugin for the Claude app: SKILL.md, README, manifest, icon
 tools/build_claude_plugin.py  puts claude/, commands/ and scripts/ (without the app) into dist/pandexai-for-claude.zip
 tools/build_maps.py        makes scripts/maps/ from public data. Only needed when the maps should change

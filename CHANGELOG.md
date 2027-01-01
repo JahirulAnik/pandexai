@@ -3,6 +3,18 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+- The bar on the left can be folded to a strip of signs, with its button or Ctrl B. The mouse slides it out over
+  the page when you need it. In a small window it is folded from the start.
+
+### Changed
+- Slim scroll bars in the colors of the app, also in dashboards.
+- The README is short now and shows what PandexAI does in pictures. The details have pages of their own in `docs/`:
+  the app page by page, all commands, and why the numbers are right.
+- Dashboards that were made with an older version get the new page by themselves, not only when their data changes.
+
 ## [0.6.0] - 2027-01-01
 
 ### Added

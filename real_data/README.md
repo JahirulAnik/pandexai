@@ -2,7 +2,7 @@
 
 These files are unmodified samples of public datasets. They are what
 `tests/test_real_data.py` runs `clean` and `gather` against, and what the numbers
-in the README's "Results on real data" table come from. Nothing in them was
+in the table "Results on real data" of `docs/trust.md` come from. Nothing in them was
 hand-edited to make the tool look good; where a file is a slice of a larger
 dataset, the slice is a contiguous range of the original rows.
 
